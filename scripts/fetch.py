@@ -112,11 +112,12 @@ def main():
     print("trading days:", len(days), days[-1] if days else None, flush=True)
 
     # today's disposal lists: a disposal announced today only shows up in the
-    # date-range query once its period starts, so also save the plain list
-    safe(lambda: save(os.path.join(RAW, "twse_punish", "today.json"),
-                      get_json("https://www.twse.com.tw/rwd/zh/announcement/punish?response=json").get("data") or []))
-    safe(lambda: save(os.path.join(RAW, "tpex_punish", "today.json"),
-                      ((get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json", "POST").get("tables") or [{}])[0].get("data")) or []))
+    # date-range query once its period starts, so also keep the plain list.
+    # Merge, never overwrite: after midnight the plain list drops yesterday's new ones.
+    safe(lambda: keep_rows(os.path.join(RAW, "twse_punish", "today.json"),
+                           get_json("https://www.twse.com.tw/rwd/zh/announcement/punish?response=json").get("data") or []))
+    safe(lambda: keep_rows(os.path.join(RAW, "tpex_punish", "today.json"),
+                           ((get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json", "POST").get("tables") or [{}])[0].get("data")) or []))
 
     # 2) small daily files first: holidays, official lists, issued shares
     safe(lambda: holidays(today))
@@ -135,6 +136,13 @@ def main():
             break
         except Exception as e:
             print("skip day", d, e, flush=True)
+
+
+def keep_rows(path, rows):
+    """Add new disposal rows to the file; a row is the same if code and date match."""
+    old = load(path, [])
+    seen = {(str(r[2]), str(r[1])) for r in old}
+    save(path, old + [r for r in rows if (str(r[2]), str(r[1])) not in seen])
 
 
 def save_names(mkt, names):
