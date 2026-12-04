@@ -28,8 +28,11 @@ jobs:
       - run: pip install requests
       - name: fetch data
         run: python scripts/fetch.py
+        timeout-minutes: 45
+        continue-on-error: true
       - name: run engine
         run: python scripts/engine.py | tee data/last_run.txt
+        timeout-minutes: 15
       - name: commit
         if: always()
         run: |

@@ -420,7 +420,35 @@ def run_market(mkt):
     for x in now:
         x["inDisp"] = x["code"] in incur
 
-    return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn],
+    # F) clauses 2/3/4: validate on history and get tomorrow's conditions
+    import clauses
+    cx = clauses.Ctx(mkt, px, D, notices, punish, shares=load(os.path.join(RAW, f"{mkt}_shares.json"), {}))
+    acts = {k: {(c, d) for c, d, ks, *_ in notices if k in ks} for k in (2, 3, 4)}
+    check = {}
+    for k, chk in ((2, cx.k2), (3, cx.k3), (4, cx.k4)):
+        a = b = f = 0
+        start = 90 if k == 2 else 60
+        for i in range(start, T + 1):
+            for c, r in px[D[i]].items():
+                if not r[1] or (k > 2 and (len(r) < 3 or not r[2])):
+                    continue
+                pr, ac = chk(i, c, r[1], r[2] if len(r) > 2 else None), (c, D[i]) in acts[k]
+                a += pr and ac
+                b += pr and not ac
+                f += ac and not pr
+        check[k] = [a, b, f]
+    for x in now:
+        c, i = x["code"], T + 1
+        x["k"] = {}
+        up, dn = cx.price_range(i, c, cx.k2)
+        x["k"]["2"] = {"up": up}
+        for k, chk, nf in ((3, cx.k3, cx.need3), (4, cx.k4, cx.need4)):
+            V = nf(i, c)
+            if V:
+                up, dn = cx.price_range(i, c, chk, V)
+                x["k"][str(k)] = {"up": up, "dn": dn, "lots": round(V / 1000)}
+
+    return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
             "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
             "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": summarize(events(punish, D, px)),
             "btFrom": D[30] if len(D) > 30 else None, "next": next_trading(D[T]), "mkt": round(mk.get(D[T], 0), 2)}

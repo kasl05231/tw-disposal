@@ -6,17 +6,23 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 START = dt.date(2026, 3, 1)          # first month to keep
 SLEEP = 2.5                          # be polite: TWSE blocks fast callers
-MAX_SECONDS = 55 * 60                # stop backfilling after this, next run continues
+MAX_SECONDS = 35 * 60                # stop backfilling after this, next run continues
 T0 = time.time()
 
 S = requests.Session()
 S.headers.update({"User-Agent": "Mozilla/5.0 (tw-disposal daily updater)"})
 
 
+class OutOfTime(Exception):
+    pass
+
+
 def get_json(url, method="GET", tries=4):
     for i in range(tries):
+        if time.time() - T0 > MAX_SECONDS + 300:
+            raise OutOfTime(url)
         try:
-            r = S.request(method, url, timeout=30)
+            r = S.request(method, url, timeout=(10, 30))
             r.raise_for_status()
             time.sleep(SLEEP)
             return r.json()
@@ -24,6 +30,16 @@ def get_json(url, method="GET", tries=4):
             print(f"  retry {i+1}: {url} -> {e}", flush=True)
             time.sleep(10 * (i + 1))
     raise RuntimeError(f"failed: {url}")
+
+
+def safe(fn):
+    """Run one download job; a failure is logged and skipped so other data still saves."""
+    try:
+        fn()
+    except OutOfTime as e:
+        print("out of time at", e, flush=True)
+    except Exception as e:
+        print("skip:", e, flush=True)
 
 
 def save(path, obj):
@@ -94,12 +110,61 @@ def main():
     days = sorted(set(days))
     print("trading days:", len(days), days[-1] if days else None, flush=True)
 
-    # 2) daily data per day, newest first so recent days are ready even if backfill stops
+    # 2) small daily files first: holidays, official lists, issued shares
+    safe(lambda: holidays(today))
+    safe(official)
+    safe(shares)
+
+    # 5) daily data per day, newest first so recent days are ready even if backfill stops
     #    px2: [open, close, volume (shares), issued shares (tpex only)]   pe: [PE, PB]
     for d in sorted(days, reverse=True):
         if time.time() - T0 > MAX_SECONDS:
             print("time budget used, continue next run", flush=True)
             break
+        try:
+            one_day(d)
+        except OutOfTime:
+            break
+        except Exception as e:
+            print("skip day", d, e, flush=True)
+
+
+def holidays(today):
+    hol = []
+    for y in (today.year, today.year + 1):
+        j = get_json(f"https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?date={y}0101&response=json")
+        for r in j.get("data") or []:
+            if "開始交易" in r[1] or "開始交易" in r[2]:
+                continue  # these rows are trading days
+            hol.append(r[0].replace("-", ""))
+    if hol:
+        save(os.path.join(RAW, "holidays.json"), sorted(set(hol)))
+
+
+def official():
+    """Official "may reach disposal" lists (today only, for cross-check)."""
+    j = get_json("https://www.twse.com.tw/rwd/zh/announcement/notetrans?response=json")
+    t = get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/warning?response=json", "POST")
+    save(os.path.join(RAW, "official_candidates.json"), {
+        "twse_title": j.get("title"), "twse": [r[1:4] for r in j.get("data") or []],
+        "tpex_title": (t.get("tables") or [{}])[0].get("title"),
+        "tpex": [r[1:4] for r in ((t.get("tables") or [{}])[0].get("data") or [])],
+    })
+
+
+def shares():
+    """Issued shares of listed (TWSE) companies, refreshed once a week."""
+    p = os.path.join(RAW, "twse_shares.json")
+    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 6 * 86400:
+        return
+    rows = get_json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+    key = next(k for k in rows[0] if "已發行普通股數" in k)
+    save(p, {r["公司代號"]: num(r[key]) for r in rows if r.get("公司代號")})
+
+
+def one_day(d):
+    """Prices, volume and PE/PB of one trading day (skips files already saved)."""
+    if True:
         ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
         p = os.path.join(RAW, "px2_twse", d + ".json")
         if not os.path.exists(p):
@@ -132,36 +197,6 @@ def main():
             out = {r[0]: [num(r[2]), num(r[6])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
             if out:
                 save(p, out)
-
-    # issued shares for listed (TWSE) companies, refresh once a week
-    p = os.path.join(RAW, "twse_shares.json")
-    if not os.path.exists(p) or time.time() - os.path.getmtime(p) > 6 * 86400:
-        try:
-            rows = get_json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
-            key = next(k for k in rows[0] if "已發行普通股數" in k)
-            save(p, {r["公司代號"]: num(r[key]) for r in rows if r.get("公司代號")})
-        except Exception as e:
-            print("shares fetch failed:", e, flush=True)
-
-    # 3) market holidays (this year and next year)
-    hol = []
-    for y in (today.year, today.year + 1):
-        j = get_json(f"https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?date={y}0101&response=json")
-        for r in j.get("data") or []:
-            if "開始交易" in r[1] or "開始交易" in r[2]:
-                continue  # these rows are trading days
-            hol.append(r[0].replace("-", ""))
-    if hol:
-        save(os.path.join(RAW, "holidays.json"), sorted(set(hol)))
-
-    # 4) official "may reach disposal" lists (today only, for cross-check)
-    j = get_json("https://www.twse.com.tw/rwd/zh/announcement/notetrans?response=json")
-    t = get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/warning?response=json", "POST")
-    save(os.path.join(RAW, "official_candidates.json"), {
-        "twse_title": j.get("title"), "twse": [r[1:4] for r in j.get("data") or []],
-        "tpex_title": (t.get("tables") or [{}])[0].get("title"),
-        "tpex": [r[1:4] for r in ((t.get("tables") or [{}])[0].get("data") or [])],
-    })
 
 
 if __name__ == "__main__":
