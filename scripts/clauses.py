@@ -30,8 +30,10 @@ class Ctx:
         self.mk6 = {}    # market average 6-day cumulative %
         self.mmult = {}  # market average volume multiple vs 60-day mean
         self.mturn = {}  # market average turnover %
+        self.mpe, self.mpb = {}, {}  # market PE/PB weighted by issued shares
         for i in range(len(D)):
             self._market(i)
+            self._valuation(i)
 
     def c(self, i, code):
         return e.close(self.px, self.D, i, code)
@@ -79,6 +81,54 @@ class Ctx:
         self.mmult[i] = mult / nm if nm else 1
         self.mturn[i] = turn / nt if nt else 0
 
+    def _valuation(self, i):
+        pe = self.pe.get(self.D[i], {})
+        spe = spb = wpe = wpb = 0.0
+        for code, (a, b) in pe.items():
+            sh = self.sh(i, code)
+            if not sh:
+                continue
+            if a and a > 0:
+                spe += a * sh
+                wpe += sh
+            if b and b > 0:
+                spb += b * sh
+                wpb += sh
+        self.mpe[i] = spe / wpe if wpe else None
+        self.mpb[i] = spb / wpb if wpb else None
+
+    def val(self, i, code, P):
+        """PE and PB on day i at close P, scaled from the day before (same EPS / book value)."""
+        r = self.pe.get(self.D[i - 1], {}).get(code) if i - 1 < len(self.D) else None
+        c0 = self.c(i - 1, code)
+        if not r or not c0:
+            return None, None
+        pe = r[0] * P / c0 if r[0] else None   # None: negative or no earnings
+        pb = r[1] * P / c0 if r[1] else None
+        return pe, pb
+
+    def k6(self, i, code, P, V):
+        """Clause 6 base part: high PE (or loss), high PB, enough turnover.
+        The extra part (PB vs industry, or one broker/investor buying a lot) is not checked."""
+        # the "2x market average" parts are left out: our averages did not match
+        # the official ones, and without them 97-100% of real cases are still found
+        cfg = self.cfg
+        pe, pb = self.val(i, code, P)
+        if pb is None or not V:
+            return False
+        if not (pe is None or pe >= cfg["k6_pe"]) or pb < cfg["k6_pb"]:
+            return False
+        sh = self.sh(i, code) or self.sh(i - 1, code)
+        if not sh or V / sh * 100 < cfg["k6_turn"] or V < cfg["k6_lots"] * 1000:
+            return False
+        return True
+
+    def need6(self, i, code):
+        sh = self.sh(i - 1, code)
+        if not sh:
+            return None
+        return max(self.cfg["k6_turn"] / 100 * sh, self.cfg["k6_lots"] * 1000)
+
     # ---- shared pieces ----
     def s6(self, i, code, P):
         s5, prev = self.s5(i, code), self.c(i - 1, code)
@@ -89,7 +139,7 @@ class Ctx:
     def big_move(self, i, code, P, pct):
         """6-day move over pct and at least 20 points away from the market average."""
         s = self.s6(i, code, P)
-        return s is not None and P >= 5 and abs(s) > pct and abs(s - self.mk6.get(i - 1, 0)) >= 20
+        return s is not None and abs(s) > pct and abs(s - self.mk6.get(i - 1, 0)) >= 20
 
     # ---- clauses ----
     def k2(self, i, code, P, V=None):

@@ -337,6 +337,7 @@ def run_market(mkt):
             fp += pr and not act
             fn += act and not pr
 
+    k6days = {(c, d) for c, d, ks, *_ in notices if 6 in ks}
     # B) forecast backtest (no look-ahead)
     bt, by_rule = {}, {}
     n1 = h1 = n2 = h2 = rec = tot = 0
@@ -348,7 +349,8 @@ def run_market(mkt):
                 n1 += 1
                 h1 += hit
                 k = k1_trigger(px, D, t, c, cfg, mk.get(D[t], 0))
-                key = ("A_" if rule == "連續3日第1款" else "B_") + (bucket(k["req"]) if k else "na")
+                key = ("A_" + (bucket(k["req"]) if k else "na")) if rule == "連續3日第1款" else \
+                      ("B_6y" if (c, D[t]) in k6days else "B_no6")
                 # store as [hits, total]
                 bt.setdefault(key, [0, 0])
                 bt[key][0] += hit
@@ -422,31 +424,45 @@ def run_market(mkt):
 
     # F) clauses 2/3/4: validate on history and get tomorrow's conditions
     import clauses
-    cx = clauses.Ctx(mkt, px, D, notices, punish, shares=load(os.path.join(RAW, f"{mkt}_shares.json"), {}))
-    acts = {k: {(c, d) for c, d, ks, *_ in notices if k in ks} for k in (2, 3, 4)}
+    pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
+    cx = clauses.Ctx(mkt, px, D, notices, punish, shares=load(os.path.join(RAW, f"{mkt}_shares.json"), {}), pe=pe)
+    acts = {k: {(c, d) for c, d, ks, *_ in notices if k in ks} for k in (2, 3, 4, 6)}
     check = {}
-    for k, chk in ((2, cx.k2), (3, cx.k3), (4, cx.k4)):
+    rep6 = [0, 0]  # hit clause 6 yesterday and base part ok today -> hit again?
+    for k, chk in ((2, cx.k2), (3, cx.k3), (4, cx.k4), (6, cx.k6)):
         a = b = f = 0
-        start = 90 if k == 2 else 60
+        start = {2: 90, 3: 60, 4: 1, 6: 1}[k]
         for i in range(start, T + 1):
             for c, r in px[D[i]].items():
                 if not r[1] or (k > 2 and (len(r) < 3 or not r[2])):
+                    continue
+                # skip days where the data needed for this clause is missing
+                if k == 3 and cx.vol59(i, c) is None:
+                    continue
+                if k in (4, 6) and not (cx.sh(i, c) or cx.sh(i - 1, c)):
+                    continue
+                if k == 6 and D[i - 1] not in pe:
                     continue
                 pr, ac = chk(i, c, r[1], r[2] if len(r) > 2 else None), (c, D[i]) in acts[k]
                 a += pr and ac
                 b += pr and not ac
                 f += ac and not pr
+                if k == 6 and pr and (c, D[i - 1]) in acts[6]:
+                    rep6[1] += 1
+                    rep6[0] += ac
         check[k] = [a, b, f]
+    check["rep6"] = rep6
     for x in now:
         c, i = x["code"], T + 1
         x["k"] = {}
         up, dn = cx.price_range(i, c, cx.k2)
         x["k"]["2"] = {"up": up}
-        for k, chk, nf in ((3, cx.k3, cx.need3), (4, cx.k4, cx.need4)):
+        for k, chk, nf in ((3, cx.k3, cx.need3), (4, cx.k4, cx.need4), (6, cx.k6, cx.need6)):
             V = nf(i, c)
             if V:
                 up, dn = cx.price_range(i, c, chk, V)
                 x["k"][str(k)] = {"up": up, "dn": dn, "lots": round(V / 1000)}
+        x["k"]["6y"] = (c, D[T]) in acts[6]  # hit clause 6 today already
 
     return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
             "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
