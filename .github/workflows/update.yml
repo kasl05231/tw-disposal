@@ -31,6 +31,7 @@ jobs:
         timeout-minutes: 45
         continue-on-error: true
       - name: run engine
+        shell: bash   # bash here also stops on errors inside the pipe
         run: python scripts/engine.py | tee data/last_run.txt
         timeout-minutes: 15
       - name: commit
@@ -42,3 +43,5 @@ jobs:
           git commit -m "data update $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
           # retry if main moved while this job ran
           for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done
+      - name: self check (a failure sends an email)
+        run: python scripts/selftest.py

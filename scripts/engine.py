@@ -527,10 +527,15 @@ def official_check(out):
         title = oc.get(m + "_title") or ""
         mm = re.search(r"(\d+)年(\d+)月(\d+)日", title)
         odate = f"{int(mm[1])+1911}{int(mm[2]):02d}{int(mm[3]):02d}" if mm else None
+        if not odate:
+            # TPEx title has no date: use the latest date written in the rows
+            ds = [f"{int(a)+1911}{int(b):02d}{int(c):02d}" for r in oc.get(m, [])
+                  for a, b, c in re.findall(r"(\d+)年(\d+)月(\d+)日", str(r[-1]))]
+            odate = max(ds) if ds else None
         off = sorted({r[0] for r in oc.get(m, []) if re.fullmatch(r"\d{4}", str(r[0]))})
         mine = sorted(x["code"] for x in out[m]["now"] if x["n"] == 1)
         res[m] = {"officialDate": odate, "official": off, "mine": mine, "same": off == mine,
-                  "fresh": odate == out[m]["date"] if odate else True}
+                  "fresh": odate == out[m]["date"] if odate else None}
     return res
 
 

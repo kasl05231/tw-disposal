@@ -1,0 +1,47 @@
+"""Daily self check. Exits with an error (GitHub then emails the owner) when:
+- the rule replay no longer matches real disposals,
+- our "1 more time" list differs from the official list for the same day,
+- the late run finds that today's data never arrived,
+- docs/data.json is missing something the page needs.
+"""
+import datetime as dt
+import json
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import engine  # noqa: E402  (for the holiday list)
+
+problems = []
+d = json.load(open(os.path.join(ROOT, "docs", "data.json"), encoding="utf-8"))
+
+for m in ("twse", "tpex"):
+    o = d.get(m) or {}
+    for key in ("date", "replay", "now", "cur", "watch", "bt", "stats", "clauseCheck"):
+        if key not in o:
+            problems.append(f"{m}: data.json has no '{key}'")
+    tp, fp, fn = o.get("replay", [0, 0, 0])
+    if tp + fn and tp / (tp + fn) < 0.99:
+        problems.append(f"{m}: rule replay found only {tp}/{tp + fn} real disposals")
+    if fp > 2:
+        problems.append(f"{m}: rule replay made {fp} disposals that did not happen")
+    off = d.get("official", {}).get(m, {})
+    if off.get("fresh") and not off.get("same"):
+        problems.append(f"{m}: 1-more list {off.get('mine')} != official {off.get('official')}")
+
+# freshness: only checked late in the evening on a trading day
+now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+today = now.strftime("%Y%m%d")
+trading = now.weekday() < 5 and today not in engine.HOL
+if trading and now.hour * 60 + now.minute >= 21 * 60 + 30:
+    for m in ("twse", "tpex"):
+        if d.get(m, {}).get("date") != today:
+            problems.append(f"{m}: data is still {d.get(m, {}).get('date')}, today is {today}")
+
+if problems:
+    print("SELFTEST FAILED")
+    for p in problems:
+        print(" -", p)
+    sys.exit(1)
+print("selftest ok:", d["twse"]["date"], d["tpex"]["date"])
