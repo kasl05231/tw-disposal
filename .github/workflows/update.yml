@@ -1,0 +1,37 @@
+name: daily update
+
+on:
+  schedule:
+    - cron: "17 12 * * 1-5"   # 20:17 Taipei, after TWSE/TPEx post disposal notices
+    - cron: "47 13 * * 1-5"   # 21:47 Taipei, second try in case data was late
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: fetch data
+        run: python scripts/fetch.py
+      - name: run engine
+        run: python scripts/engine.py | tee data/last_run.txt
+      - name: commit
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data docs
+          git commit -m "data update $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
+          git push

@@ -1,0 +1,126 @@
+"""Download raw data from TWSE and TPEx into data/raw (cached, incremental)."""
+import json, os, re, sys, time, datetime as dt
+import requests
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW = os.path.join(ROOT, "data", "raw")
+START = dt.date(2026, 3, 1)          # first month to keep
+SLEEP = 2.5                          # be polite: TWSE blocks fast callers
+
+S = requests.Session()
+S.headers.update({"User-Agent": "Mozilla/5.0 (tw-disposal daily updater)"})
+
+
+def get_json(url, method="GET", tries=4):
+    for i in range(tries):
+        try:
+            r = S.request(method, url, timeout=30)
+            r.raise_for_status()
+            time.sleep(SLEEP)
+            return r.json()
+        except Exception as e:  # network error or blocked
+            print(f"  retry {i+1}: {url} -> {e}", flush=True)
+            time.sleep(10 * (i + 1))
+    raise RuntimeError(f"failed: {url}")
+
+
+def save(path, obj):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def load(path, default=None):
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def months(today):
+    m = dt.date(START.year, START.month, 1)
+    while m <= today:
+        yield m
+        m = dt.date(m.year + (m.month == 12), m.month % 12 + 1, 1)
+
+
+def month_end(m):
+    nxt = dt.date(m.year + (m.month == 12), m.month % 12 + 1, 1)
+    return nxt - dt.timedelta(days=1)
+
+
+def num(s):
+    try:
+        return float(str(s).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def main():
+    today = dt.date.today()
+    all_months = list(months(today))
+    recent = set(all_months[-2:])   # always refresh last 2 months
+
+    # 1) trading calendar + notices + disposals, by month
+    for m in all_months:
+        key = m.strftime("%Y%m")
+        e = min(month_end(m), today)
+        s1, e1 = m.strftime("%Y%m%d"), e.strftime("%Y%m%d")
+        s2, e2 = m.strftime("%Y/%m/%d"), e.strftime("%Y/%m/%d")
+        jobs = [
+            ("cal", f"https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date={s1}&response=json", "GET"),
+            ("twse_notice", f"https://www.twse.com.tw/rwd/zh/announcement/notice?startDate={s1}&endDate={e1}&response=json", "GET"),
+            ("twse_punish", f"https://www.twse.com.tw/rwd/zh/announcement/punish?startDate={s1}&endDate={e1}&response=json", "GET"),
+            ("tpex_notice", f"https://www.tpex.org.tw/www/zh-tw/bulletin/attention?startDate={s2}&endDate={e2}&response=json", "POST"),
+            ("tpex_punish", f"https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?startDate={s2}&endDate={e2}&response=json", "POST"),
+        ]
+        for name, url, method in jobs:
+            path = os.path.join(RAW, name, key + ".json")
+            if os.path.exists(path) and m not in recent:
+                continue
+            print("fetch", name, key, flush=True)
+            j = get_json(url, method)
+            rows = j.get("data") if "data" in j else (j.get("tables") or [{}])[0].get("data")
+            save(path, rows or [])
+
+    # trading days from calendar
+    days = []
+    for m in all_months:
+        for r in load(os.path.join(RAW, "cal", m.strftime("%Y%m") + ".json"), []):
+            y, mm, dd = r[0].split("/")
+            days.append(f"{int(y)+1911}{mm}{dd}")
+    days = sorted(set(days))
+    print("trading days:", len(days), days[-1] if days else None, flush=True)
+
+    # 2) daily prices (only 4-digit codes): [open, close]
+    for d in days:
+        p1 = os.path.join(RAW, "px_twse", d + ".json")
+        if not os.path.exists(p1):
+            print("px twse", d, flush=True)
+            j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json")
+            tb = next((t for t in j.get("tables", []) if t.get("fields") and t["fields"][0] == "證券代號"), None)
+            out = {r[0]: [num(r[5]), num(r[8])] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p1, out)
+        p2 = os.path.join(RAW, "px_tpex", d + ".json")
+        if not os.path.exists(p2):
+            print("px tpex", d, flush=True)
+            ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
+            j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={ds}&response=json", "POST")
+            rows = ((j.get("tables") or [{}])[0].get("data")) or []
+            out = {r[0]: [num(r[4]), num(r[2])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p2, out)
+
+    # 3) official "may reach disposal" lists (today only, for cross-check)
+    j = get_json("https://www.twse.com.tw/rwd/zh/announcement/notetrans?response=json")
+    t = get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/warning?response=json", "POST")
+    save(os.path.join(RAW, "official_candidates.json"), {
+        "twse_title": j.get("title"), "twse": [r[1:4] for r in j.get("data") or []],
+        "tpex_title": (t.get("tables") or [{}])[0].get("title"),
+        "tpex": [r[1:4] for r in ((t.get("tables") or [{}])[0].get("data") or [])],
+    })
+
+
+if __name__ == "__main__":
+    sys.exit(main())
