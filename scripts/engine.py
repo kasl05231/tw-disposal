@@ -57,10 +57,10 @@ def load_market(mkt):
 
 # ---------- rule engine ----------
 class Stock:
-    __slots__ = ("k1", "k18", "pub")
+    __slots__ = ("k1", "k18", "k13", "pub")
 
     def __init__(self):
-        self.k1, self.k18, self.pub = set(), set(), []
+        self.k1, self.k18, self.k13, self.pub = set(), set(), set(), []
 
 
 def build(notices, punish, D):
@@ -75,6 +75,8 @@ def build(notices, punish, D):
             s.k1.add(i)
         if any(1 <= k <= 8 for k in ks):
             s.k18.add(i)
+        if 13 in ks:
+            s.k13.add(i)
     for code, pub, *_ in punish:
         if pub in idx:
             S.setdefault(code, Stock()).pub.append(idx[pub])
@@ -284,6 +286,27 @@ def summarize(ev):
     return out
 
 
+# ---------- trading calendar ----------
+HOL = set(load(os.path.join(RAW, "holidays.json"), []))
+
+
+def next_trading(d):
+    t = dt.datetime.strptime(d, "%Y%m%d")
+    while True:
+        t += dt.timedelta(days=1)
+        if t.weekday() < 5 and t.strftime("%Y%m%d") not in HOL:
+            return t.strftime("%Y%m%d")
+
+
+def trading_days_between(a, b):
+    """Count trading days from a to b, both included."""
+    n, d = 0, a
+    while d <= b:
+        n += 1
+        d = next_trading(d)
+    return n
+
+
 # ---------- main per market ----------
 def run_market(mkt):
     notices, punish, names, px = load_market(mkt)
@@ -357,25 +380,33 @@ def run_market(mkt):
             run += 1
             i -= 1
         c10 = sum(1 for j in range(10) if T - j > last and (T - j) in s.k18)
+        # day-trade notice (第十三款) inside the counted window -> 7-day disposal
+        w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
+        d7 = any(i in s.k13 for i in range(max(last + 1, T + n - w + 1), T + 1))
         k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0))
-        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10,
+        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7,
                     **({"close": k["close"], "up": k["up"], "dn": k["dn"], "req": k["req"], "lu": k["lu"], "ld": k["ld"],
                         "lt5": k["close"] < 5} if k else {"close": close(px, D, T, c)})})
 
     # E) currently in disposal
     cur = []
-    nxt = (dt.datetime.strptime(D[T], "%Y%m%d") + dt.timedelta(days=1)).strftime("%Y%m%d")
+    nxt = next_trading(D[T])
     for code, pub, reason, measure, period in punish:
         m = re.search(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$", period or "")
-        if m and f"{int(m[4])+1911}{int(m[5]):02d}{int(m[6]):02d}" >= nxt:
-            cur.append({"code": code, "name": names.get(code, ""), "pub": pub, "reason": reason,
+        end = f"{int(m[4])+1911}{int(m[5]):02d}{int(m[6]):02d}" if m else ""
+        if m and end >= nxt:
+            cur.append({"code": code, "name": names.get(code, ""), "pub": pub, "reason": reason, "end": end,
+                        "left": trading_days_between(nxt, end),
                         "measure": measure, "period": f"{int(m[2])}/{int(m[3])}～{int(m[5])}/{int(m[6])}"})
     cur.sort(key=lambda x: x["pub"], reverse=True)
+    incur = {x["code"] for x in cur}
+    for x in now:
+        x["inDisp"] = x["code"] in incur
 
     return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn],
             "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
             "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": summarize(events(punish, D, px)),
-            "btFrom": D[30] if len(D) > 30 else None, "mkt": round(mk.get(D[T], 0), 2)}
+            "btFrom": D[30] if len(D) > 30 else None, "next": next_trading(D[T]), "mkt": round(mk.get(D[T], 0), 2)}
 
 
 def forward_track(out):

@@ -112,7 +112,18 @@ def main():
             if out:
                 save(p2, out)
 
-    # 3) official "may reach disposal" lists (today only, for cross-check)
+    # 3) market holidays (this year and next year)
+    hol = []
+    for y in (today.year, today.year + 1):
+        j = get_json(f"https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule?date={y}0101&response=json")
+        for r in j.get("data") or []:
+            if "開始交易" in r[1] or "開始交易" in r[2]:
+                continue  # these rows are trading days
+            hol.append(r[0].replace("-", ""))
+    if hol:
+        save(os.path.join(RAW, "holidays.json"), sorted(set(hol)))
+
+    # 4) official "may reach disposal" lists (today only, for cross-check)
     j = get_json("https://www.twse.com.tw/rwd/zh/announcement/notetrans?response=json")
     t = get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/warning?response=json", "POST")
     save(os.path.join(RAW, "official_candidates.json"), {

@@ -29,8 +29,11 @@ header{padding:40px 0 20px}
 header h1{font-size:clamp(26px,7vw,34px);font-weight:700;letter-spacing:-.03em;margin:0;line-height:1.1}
 .meta{margin-top:6px;font-size:14px;color:var(--sub);display:flex;flex-wrap:wrap;gap:4px 10px}
 .okmark{color:var(--green);font-weight:500}
+.stale{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);font-size:14px;padding:8px 12px;border-radius:10px;margin:0 0 14px}
+.tag{font-size:12px;font-weight:500;color:var(--sub);background:var(--fill);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
 </style>
 <header><div class="wrap">
+  <p id="stale" class="stale" hidden>資料還沒更新到最新交易日，以下是舊資料。</p>
   <h1 id="ttl">可能被處置</h1>
   <div class="meta"><span id="dateline">載入中…</span><span id="offc"></span></div>
 </div></header>
@@ -100,10 +103,13 @@ function render(J){
   const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
   // next weekday after the data date (holidays not handled)
-  const nd=new Date(+W.date.slice(0,4),+W.date.slice(4,6)-1,+W.date.slice(6)); do{nd.setDate(nd.getDate()+1);}while(nd.getDay()===0||nd.getDay()===6);
+  const nx=W.next||W.date; const nd=new Date(+nx.slice(0,4),+nx.slice(4,6)-1,+nx.slice(6));
   const wk='日一二三四五六'[nd.getDay()];
   $('#ttl').textContent=`${nd.getMonth()+1}/${nd.getDate()}（${wk}）收盤後可能被處置`;
   $('#dateline').textContent=`依 ${md(W.date)} 收盤資料 · ${J.generated.slice(11)} 更新`;
+  // stale warning: today is already past the forecast day
+  const now=new Date(), today=`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
+  if(today>nx) $('#stale').hidden=false;
   const fresh=O.twse.fresh!==false&&O.tpex.fresh!==false;
   if(fresh) $('#offc').innerHTML=O.twse.same&&O.tpex.same?'<span class="okmark">✓ 與官方名單一致</span>':'<span class="up">與官方名單不同</span>';
 
@@ -122,8 +128,9 @@ function render(J){
   };
   n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // prob high->low, then closer to trigger, then code
   $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
-    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
-    <div class="detail">今天收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。
+    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
+    <div class="detail">${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
+      <a href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" style="color:var(--blue);text-decoration:none">看走勢 ›</a>
       <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
   </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
   n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
@@ -131,13 +138,13 @@ function render(J){
     o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':'不會觸發'}`;}; j(); inp.addEventListener('input',j);});
 
   n2.sort((a,b)=>(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // closest to trigger first, then code
-  const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
+  const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">7 天</span>':''}</span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
   const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map(row2).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
     const b=$('#more'); if(b) b.addEventListener('click',()=>draw2(999));};
   draw2(8);
 
-  const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>b.pub.localeCompare(a.pub)||a.code.localeCompare(b.code)); // newest first, then code
-  $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${esc(x.period)}<small>${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
+  const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>(a.end||'').localeCompare(b.end||'')||a.code.localeCompare(b.code)); // ending soonest first, then code
+  $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.left!=null?`還剩 ${x.left} 天`:esc(x.period)}<small>${x.end?md(x.end)+' 結束':''} · ${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
 
   const h1=sum2(W.hit1,X.hit1), fw=J.forward||[], fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
   const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
