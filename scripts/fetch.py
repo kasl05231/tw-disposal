@@ -111,6 +111,13 @@ def main():
     days = sorted(set(days))
     print("trading days:", len(days), days[-1] if days else None, flush=True)
 
+    # today's disposal lists: a disposal announced today only shows up in the
+    # date-range query once its period starts, so also save the plain list
+    safe(lambda: save(os.path.join(RAW, "twse_punish", "today.json"),
+                      get_json("https://www.twse.com.tw/rwd/zh/announcement/punish?response=json").get("data") or []))
+    safe(lambda: save(os.path.join(RAW, "tpex_punish", "today.json"),
+                      ((get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json", "POST").get("tables") or [{}])[0].get("data")) or []))
+
     # 2) small daily files first: holidays, official lists, issued shares
     safe(lambda: holidays(today))
     safe(official)

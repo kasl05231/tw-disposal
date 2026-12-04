@@ -17,7 +17,8 @@ def load(path, default=None):
 
 
 def roc(s):
-    y, m, d = re.split(r"[./]", s.strip())[:3]
+    # new announcements are marked like "*115/12/04"
+    y, m, d = re.split(r"[./]", re.sub(r"^[^0-9]+", "", s.strip()))[:3]
     return f"{int(y)+1911}{int(m):02d}{int(d):02d}"
 
 
