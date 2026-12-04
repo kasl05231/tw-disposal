@@ -25,6 +25,16 @@ def kuan(text):
     return [CN[k] for k in re.findall(r"第([一二三四五六七八九十]+)款", text) if k in CN]
 
 
+def split_reasons(text):
+    """Split official notice text into [(clause no, reason)] pieces."""
+    t = re.sub(r"<[^>]+>", "", text)
+    out = []
+    for m in re.finditer(r"(.+?)[﹝(（]第([一二三四五六七八九十]+)款[﹞)）]", t):
+        r = re.sub(r"^[。，、\s且]+", "", m[1]).strip()
+        out.append([CN.get(m[2], 0), r])
+    return out
+
+
 def clean_name(s):
     return re.sub(r"\(.*$", "", s).strip()
 
@@ -37,7 +47,7 @@ def load_market(mkt):
             code = str(r[1])
             if not re.fullmatch(r"\d{4}", code):
                 continue
-            notices.append((code, roc(r[5]), kuan(r[4])))
+            notices.append((code, roc(r[5]), kuan(r[4]), r[4]))
             names[code] = clean_name(r[2])
     for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_punish", "*.json"))):
         for r in load(f, []):
@@ -66,7 +76,7 @@ class Stock:
 def build(notices, punish, D):
     idx = {d: i for i, d in enumerate(D)}
     S = {}
-    for code, d, ks in notices:
+    for code, d, ks, *_ in notices:
         if d not in idx:
             continue
         s = S.setdefault(code, Stock())
@@ -352,7 +362,7 @@ def run_market(mkt):
                 rec += n == 1
 
     # C) trigger price accuracy: condition at actual next close vs actual 第一款
-    k1set = {(c, d) for c, d, ks in notices if 1 in ks}
+    k1set = {(c, d) for c, d, ks, *_ in notices if 1 in ks}
     ttp = tfp = tfn = 0
     for t in range(6, T):
         d1 = D[t + 1]
@@ -368,10 +378,11 @@ def run_market(mkt):
             tfn += act and not pred
 
     # D) today's lists
-    kt = {}  # 款 numbers each stock hit on the last day
-    for code, d, ks in notices:
+    kt, why = {}, {}  # 款 numbers and official reason text on the last day
+    for code, d, ks, text in notices:
         if d == D[T]:
             kt.setdefault(code, set()).update(ks)
+            why.setdefault(code, []).extend(split_reasons(text))
     now = []
     for c, s in S.items():
         n, rule = need(s, T)
@@ -388,7 +399,7 @@ def run_market(mkt):
         w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
         d7 = any(i in s.k13 for i in range(max(last + 1, T + n - w + 1), T + 1))
         k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0))
-        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7, "kt": sorted(kt.get(c, [])),
+        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7, "kt": sorted(kt.get(c, [])), "why": why.get(c, []),
                     **({"close": k["close"], "up": k["up"], "dn": k["dn"], "req": k["req"], "lu": k["lu"], "ld": k["ld"],
                         "lt5": k["close"] < 5} if k else {"close": close(px, D, T, c)})})
 
