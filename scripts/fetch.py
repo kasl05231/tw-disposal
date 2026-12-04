@@ -1,4 +1,5 @@
-"""Download raw data from TWSE and TPEx into data/raw (cached, incremental)."""
+"""Download raw data from TWSE and TPEx into data/raw (cached, incremental).
+Note: GitHub may start scheduled runs late; a push to scripts/ also starts a run."""
 import json, os, re, sys, time, datetime as dt
 import requests
 
