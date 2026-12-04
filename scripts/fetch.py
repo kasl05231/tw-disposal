@@ -92,6 +92,12 @@ def main():
             ("twse_punish", f"https://www.twse.com.tw/rwd/zh/announcement/punish?startDate={s1}&endDate={e1}&response=json", "GET"),
             ("tpex_notice", f"https://www.tpex.org.tw/www/zh-tw/bulletin/attention?startDate={s2}&endDate={e2}&response=json", "POST"),
             ("tpex_punish", f"https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?startDate={s2}&endDate={e2}&response=json", "POST"),
+            # ex-dividend / ex-rights and capital-reduction reference prices: the exchange
+            # measures price moves from these, not from the day-before close
+            ("twse_exr", f"https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate={s1}&endDate={e1}&response=json", "GET"),
+            ("twse_cut", f"https://www.twse.com.tw/rwd/zh/reducation/TWTAUU?startDate={s1}&endDate={e1}&response=json", "GET"),
+            ("tpex_exr", f"https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ?startDate={s2}&endDate={e2}&response=json", "POST"),
+            ("tpex_cut", f"https://www.tpex.org.tw/www/zh-tw/bulletin/revivt?startDate={s2}&endDate={e2}&response=json", "POST"),
         ]
         for name, url, method in jobs:
             path = os.path.join(RAW, name, key + ".json")
@@ -197,34 +203,27 @@ def shares():
 
 
 def one_day(d):
-    """Prices, volume and PE/PB of one trading day (skips files already saved).
-    ref_*: reference price = close - change. It differs from the day-before close
-    after ex-dividend / ex-rights / capital changes; the exchange measures moves from it."""
+    """Prices, volume and PE/PB of one trading day (skips files already saved)."""
     if True:
         ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
-        p, pr = os.path.join(RAW, "px2_twse", d + ".json"), os.path.join(RAW, "ref_twse", d + ".json")
-        if not os.path.exists(p) or not os.path.exists(pr):
+        p = os.path.join(RAW, "px2_twse", d + ".json")
+        if not os.path.exists(p):
             print("px twse", d, flush=True)
             j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json")
             tb = next((t for t in j.get("tables", []) if t.get("fields") and t["fields"][0] == "證券代號"), None)
-            rows = [r for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])]
-            if rows and not os.path.exists(p):
-                save(p, {r[0]: [num(r[5]), num(r[8]), num(r[2]), None] for r in rows})
-                save_names("twse", {r[0]: r[1].strip() for r in rows})
-            if rows:  # r[9] holds the sign (html), r[10] the size of the change
-                save(pr, {r[0]: round(num(r[8]) - num(r[10]) * (-1 if "-" in r[9] else 1), 4)
-                          for r in rows if num(r[8]) and num(r[10]) is not None and "X" not in r[9]})
-        p, pr = os.path.join(RAW, "px2_tpex", d + ".json"), os.path.join(RAW, "ref_tpex", d + ".json")
-        if not os.path.exists(p) or not os.path.exists(pr):
+            out = {r[0]: [num(r[5]), num(r[8]), num(r[2]), None] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p, out)
+                save_names("twse", {r[0]: r[1].strip() for r in tb["data"] if re.fullmatch(r"\d{4}", r[0])})
+        p = os.path.join(RAW, "px2_tpex", d + ".json")
+        if not os.path.exists(p):
             print("px tpex", d, flush=True)
             j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={ds}&response=json", "POST")
-            rows = [r for r in ((j.get("tables") or [{}])[0].get("data")) or [] if re.fullmatch(r"\d{4}", r[0])]
-            if rows and not os.path.exists(p):
-                save(p, {r[0]: [num(r[4]), num(r[2]), num(r[8]), num(r[15])] for r in rows})
-                save_names("tpex", {r[0]: r[1].strip() for r in rows})
-            if rows:  # r[3] is the signed change, e.g. "+1.50"
-                save(pr, {r[0]: round(num(r[2]) - num(r[3]), 4) for r in rows
-                          if num(r[2]) and num(r[3]) is not None})
+            rows = ((j.get("tables") or [{}])[0].get("data")) or []
+            out = {r[0]: [num(r[4]), num(r[2]), num(r[8]), num(r[15])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p, out)
+                save_names("tpex", {r[0]: r[1].strip() for r in rows if re.fullmatch(r"\d{4}", r[0])})
         p = os.path.join(RAW, "pe_twse", d + ".json")
         if not os.path.exists(p):
             print("pe twse", d, flush=True)
