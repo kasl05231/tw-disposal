@@ -47,7 +47,7 @@ details:first-child>.row{border-top:0}
 .pr{font-size:22px;font-weight:600;text-align:right;grid-row:span 2;align-self:center;letter-spacing:-.02em}
 .pr small{display:block;font-size:11px;font-weight:400;color:var(--sub);letter-spacing:0;margin-top:-2px}
 .cond{font-size:15px;color:var(--sub)}.cond b{color:var(--ink);font-weight:600}
-.detail{padding:0 16px 16px;font-size:14px;color:var(--sub);line-height:1.6}
+.detail{overflow:hidden;padding:0 16px 16px;font-size:14px;color:var(--sub);line-height:1.6}
 .try{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
 .try input{font:inherit;font-size:16px;width:120px;padding:8px 10px;border:0;border-radius:9px;background:var(--fill);color:var(--ink)}
 .try input:focus{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 35%,transparent)}
@@ -63,7 +63,8 @@ details:first-child>.row{border-top:0}
 .tabs{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin:36px 0 12px}
 .tabs button{flex:1;font:inherit;font-size:13px;font-weight:500;border:0;background:none;color:var(--ink);padding:7px 4px;border-radius:7px;cursor:pointer;min-height:34px}
 .tabs button[aria-selected=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-.pane{display:none}.pane.on{display:block}
+.pane{display:none}.pane.on{display:block;animation:fade .25s ease both}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}}
 .li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-top:.5px solid var(--sep);font-size:15px}
 .li:first-child{border-top:0}
 .li .r{text-align:right;white-space:nowrap}
@@ -133,11 +134,12 @@ function render(J){
   };
   n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // prob high->low, then closer to trigger, then code
   $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
-    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
+    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num"><span class="cu" data-v="${x.p??''}">${x.p??'—'}</span>%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
     <div class="detail">${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.rule!=='連續3日第1款'?`這條規則第 1～8 款任一款都算，不一定要靠漲幅。${(x.why||[]).length?`<br><b style="color:var(--ink)">${md(W.date)} 官方列注意的原因：</b><br>${x.why.map(([k,r])=>`・${esc(KN[k]||'第'+k+'款')}：${esc(r)}`).join('<br>')}<br>`:''}`:''}${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
       <a href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" style="color:var(--blue);text-decoration:none">看走勢 ›</a>
       <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
   </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
+  motion();
   n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
     o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':x.rule==='連續3日第1款'?'不會觸發':'第一款不會觸發（其他款還可能）'}`;}; j(); inp.addEventListener('input',j);});
@@ -167,6 +169,20 @@ function render(J){
   const P=[['上市',W.stats.excess_d1],['上櫃',X.stats.excess_d1]];
   $('#l5').innerHTML=P.map(([m,e])=>`<div class="li"><span>${m} 處置第 1 天<small>8/10 新制前 → 新制後</small></span><span class="r num"><span class="${cls(e.old)}">${pct(e.old)}</span> → <b class="${cls(e.new)}">${pct(e.new)}</b></span></div>`).join('')
     +[['上市',W.stats],['上櫃',X.stats]].map(([m,S])=>`<div class="li"><span>${m} 再次處置第 1 天<small>全部期間</small></span><span class="r num ${cls(S.again.d1[0])}">${pct(S.again.d1[0])}</span></div>`).join('');
+}
+// small motions: count-up numbers and smooth open/close (off if user prefers less motion)
+function motion(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ease=t=>1-Math.pow(1-t,3);
+  document.querySelectorAll('.cu').forEach(el=>{const v=+el.dataset.v; if(!v) return; const t0=performance.now();
+    const step=now=>{const k=Math.min(1,(now-t0)/700); el.textContent=Math.round(v*ease(k)); if(k<1) requestAnimationFrame(step);}; el.textContent='0'; requestAnimationFrame(step);});
+  document.querySelectorAll('#main details').forEach(d=>{const sm=d.querySelector('summary'), body=d.querySelector('.detail'); let busy=false;
+    sm.addEventListener('click',e=>{e.preventDefault(); if(busy) return; busy=true;
+      if(!d.open){ d.open=true; const h=body.scrollHeight;
+        body.animate([{height:'0px',opacity:0},{height:h+'px',opacity:1}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'}).onfinish=()=>busy=false; }
+      else { const h=body.scrollHeight;
+        body.animate([{height:h+'px',opacity:1},{height:'0px',opacity:0}],{duration:220,easing:'cubic-bezier(.4,0,.6,1)'}).onfinish=()=>{d.open=false;busy=false;}; }
+    });});
 }
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
   document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
