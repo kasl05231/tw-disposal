@@ -120,7 +120,9 @@ function render(J){
   // one plain sentence: what close price leads to disposal
   const cond=x=>{
     if(x.lt5) return '股價未滿 5 元，要看其他條件';
-    const other=x.rule!=='連續3日第1款'?'，或其他條件':'';
+    // rules counting 第1~8款: any of them tomorrow also counts
+    const ok=(x.kt||[]).filter(k=>k>=2&&k<=8);
+    const other=x.rule!=='連續3日第1款'?(ok.length?`，或第 ${ok.join('、')} 款再中一次`:'，或第 2～8 款任一款'):'';
     if(x.up==null) return x.dn==null?'股價很難觸發，要看其他條件':`收 <b>≤ ${f2(x.dn)}</b> 就觸發${other}`;
     if(x.up<=x.ld) return `<b>不管漲跌都會觸發</b>`;
     if(x.up<=x.close) return `收 <b>≥ ${f2(x.up)}</b> 就觸發（平盤也算）`;
@@ -129,7 +131,7 @@ function render(J){
   n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // prob high->low, then closer to trigger, then code
   $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
     <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
-    <div class="detail">${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
+    <div class="detail">${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.rule!=='連續3日第1款'?`這條規則第 1～8 款都算：第一款看 6 日漲跌幅，其他款看長期漲幅、成交量、週轉率、券商集中度、本益比、融資券。${(x.kt||[]).length?`${md(W.date)} 中了第 ${x.kt.join('、')} 款，同樣情況明天很可能再中。`:''}`:''}${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
       <a href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" style="color:var(--blue);text-decoration:none">看走勢 ›</a>
       <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
   </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';

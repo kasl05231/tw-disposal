@@ -368,6 +368,10 @@ def run_market(mkt):
             tfn += act and not pred
 
     # D) today's lists
+    kt = {}  # 款 numbers each stock hit on the last day
+    for code, d, ks in notices:
+        if d == D[T]:
+            kt.setdefault(code, set()).update(ks)
     now = []
     for c, s in S.items():
         n, rule = need(s, T)
@@ -384,7 +388,7 @@ def run_market(mkt):
         w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
         d7 = any(i in s.k13 for i in range(max(last + 1, T + n - w + 1), T + 1))
         k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0))
-        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7,
+        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7, "kt": sorted(kt.get(c, [])),
                     **({"close": k["close"], "up": k["up"], "dn": k["dn"], "req": k["req"], "lu": k["lu"], "ld": k["ld"],
                         "lt5": k["close"] < 5} if k else {"close": close(px, D, T, c)})})
 
