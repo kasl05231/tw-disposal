@@ -1,3 +1,3 @@
 twse 20261203 replay [314, 0, 0] hit1 [306, 562] trigger [1743, 349, 21] now1 ['2367', '8996']
 tpex 20261203 replay [357, 0, 1] hit1 [354, 594] trigger [1870, 626, 18] now1 ['3491', '3441', '6870', '4533']
-official {"twse": {"officialDate": "20261203", "official": ["2367", "8996"], "mine": ["2367", "8996"], "same": true, "fresh": true}, "tpex": {"officialDate": null, "official": ["3441", "3491", "4533", "6870"], "mine": ["3441", "3491", "4533", "6870"], "same": true, "fresh": true}}
+official {"twse": {"officialDate": "20261203", "official": ["2367", "8996"], "mine": ["2367", "8996"], "same": true, "fresh": true}, "tpex": {"officialDate": "20261203", "official": ["3441", "3491", "4533", "6870"], "mine": ["3441", "3491", "4533", "6870"], "same": true, "fresh": true}}
