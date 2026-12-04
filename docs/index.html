@@ -125,7 +125,7 @@ function render(J){
     <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
     <div class="detail">今天收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。
       <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
-  </details>`).join(''):'<div class="empty">明天沒有差 1 次就觸發的股票</div>';
+  </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
   n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
     o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':'不會觸發'}`;}; j(); inp.addEventListener('input',j);});
