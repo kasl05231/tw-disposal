@@ -6,6 +6,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 START = dt.date(2026, 3, 1)          # first month to keep
 SLEEP = 2.5                          # be polite: TWSE blocks fast callers
+MAX_SECONDS = 55 * 60                # stop backfilling after this, next run continues
+T0 = time.time()
 
 S = requests.Session()
 S.headers.update({"User-Agent": "Mozilla/5.0 (tw-disposal daily updater)"})
@@ -92,25 +94,54 @@ def main():
     days = sorted(set(days))
     print("trading days:", len(days), days[-1] if days else None, flush=True)
 
-    # 2) daily prices (only 4-digit codes): [open, close]
-    for d in days:
-        p1 = os.path.join(RAW, "px_twse", d + ".json")
-        if not os.path.exists(p1):
+    # 2) daily data per day, newest first so recent days are ready even if backfill stops
+    #    px2: [open, close, volume (shares), issued shares (tpex only)]   pe: [PE, PB]
+    for d in sorted(days, reverse=True):
+        if time.time() - T0 > MAX_SECONDS:
+            print("time budget used, continue next run", flush=True)
+            break
+        ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
+        p = os.path.join(RAW, "px2_twse", d + ".json")
+        if not os.path.exists(p):
             print("px twse", d, flush=True)
             j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json")
             tb = next((t for t in j.get("tables", []) if t.get("fields") and t["fields"][0] == "證券代號"), None)
-            out = {r[0]: [num(r[5]), num(r[8])] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
+            out = {r[0]: [num(r[5]), num(r[8]), num(r[2]), None] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
             if out:
-                save(p1, out)
-        p2 = os.path.join(RAW, "px_tpex", d + ".json")
-        if not os.path.exists(p2):
+                save(p, out)
+        p = os.path.join(RAW, "px2_tpex", d + ".json")
+        if not os.path.exists(p):
             print("px tpex", d, flush=True)
-            ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
             j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={ds}&response=json", "POST")
             rows = ((j.get("tables") or [{}])[0].get("data")) or []
-            out = {r[0]: [num(r[4]), num(r[2])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
+            out = {r[0]: [num(r[4]), num(r[2]), num(r[8]), num(r[15])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
             if out:
-                save(p2, out)
+                save(p, out)
+        p = os.path.join(RAW, "pe_twse", d + ".json")
+        if not os.path.exists(p):
+            print("pe twse", d, flush=True)
+            j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={d}&selectType=ALL&response=json")
+            out = {r[0]: [num(r[5]), num(r[6])] for r in (j.get("data") or []) if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p, out)
+        p = os.path.join(RAW, "pe_tpex", d + ".json")
+        if not os.path.exists(p):
+            print("pe tpex", d, flush=True)
+            j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/peQryDate?date={ds}&response=json", "POST")
+            rows = ((j.get("tables") or [{}])[0].get("data")) or []
+            out = {r[0]: [num(r[2]), num(r[6])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
+            if out:
+                save(p, out)
+
+    # issued shares for listed (TWSE) companies, refresh once a week
+    p = os.path.join(RAW, "twse_shares.json")
+    if not os.path.exists(p) or time.time() - os.path.getmtime(p) > 6 * 86400:
+        try:
+            rows = get_json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+            key = next(k for k in rows[0] if "已發行普通股數" in k)
+            save(p, {r["公司代號"]: num(r[key]) for r in rows if r.get("公司代號")})
+        except Exception as e:
+            print("shares fetch failed:", e, flush=True)
 
     # 3) market holidays (this year and next year)
     hol = []

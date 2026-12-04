@@ -59,9 +59,11 @@ def load_market(mkt):
                 continue
             punish[(code, pub)] = (code, pub, reason, measure, period)
             names.setdefault(code, clean_name(name))
+    # prices: new files have [open, close, volume, shares]; old ones only [open, close]
     px = {}
-    for f in glob.glob(os.path.join(RAW, f"px_{mkt}", "*.json")):
-        px[os.path.basename(f)[:8]] = load(f)
+    for sub in (f"px_{mkt}", f"px2_{mkt}"):
+        for f in glob.glob(os.path.join(RAW, sub, "*.json")):
+            px[os.path.basename(f)[:8]] = load(f)
     return notices, list(punish.values()), names, px
 
 
@@ -438,7 +440,7 @@ def forward_track(out):
         _, punish, _, _ = load_market(m)
         for code, pub, *_ in punish:
             actual.setdefault(pub, set()).add(code)
-    days = sorted(os.path.basename(f)[:8] for f in glob.glob(os.path.join(RAW, "px_twse", "*.json")))
+    days = sorted({os.path.basename(f)[:8] for sub in ("px_twse", "px2_twse") for f in glob.glob(os.path.join(RAW, sub, "*.json"))})
     rows = []
     for f in sorted(glob.glob(os.path.join(fdir, "*.json"))):
         d = os.path.basename(f)[:8]
