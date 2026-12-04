@@ -5,6 +5,9 @@ on:
     - cron: "17 12 * * 1-5"   # 20:17 Taipei, after TWSE/TPEx post disposal notices
     - cron: "47 13 * * 1-5"   # 21:47 Taipei, second try in case data was late
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/**", ".github/workflows/**"]
 
 permissions:
   contents: write
