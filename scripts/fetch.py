@@ -177,13 +177,18 @@ def official():
 
 
 def shares():
-    """Issued shares of listed (TWSE) companies, refreshed once a week."""
-    p = os.path.join(RAW, "twse_shares.json")
-    if os.path.exists(p) and time.time() - os.path.getmtime(p) < 6 * 86400:
+    """Company basics, refreshed once a week: TWSE issued shares, and the
+    industry code of each stock (clause 6 compares PB with its industry)."""
+    p, pi = os.path.join(RAW, "twse_shares.json"), os.path.join(RAW, "industry.json")
+    if os.path.exists(pi) and time.time() - os.path.getmtime(pi) < 6 * 86400:
         return
     rows = get_json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
     key = next(k for k in rows[0] if "已發行普通股數" in k)
     save(p, {r["公司代號"]: num(r[key]) for r in rows if r.get("公司代號")})
+    ind = {"twse": {r["公司代號"]: r["產業別"] for r in rows if r.get("公司代號")}}
+    rows = get_json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O")
+    ind["tpex"] = {r["SecuritiesCompanyCode"]: r["SecuritiesIndustryCode"] for r in rows if r.get("SecuritiesCompanyCode")}
+    save(pi, ind)
 
 
 def one_day(d):
