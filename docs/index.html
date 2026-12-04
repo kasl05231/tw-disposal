@@ -3,211 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>處置股試算引擎</title>
-<meta name="description" content="每日自動更新的台股處置股預測與觸發價試算">
+<title>處置股試算</title>
+<meta name="description" content="每日自動更新：明天可能被處置的台股和觸發價">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* Apple-style: system font, grey canvas, white rounded cards, hairlines, blur nav, one blue accent */
+/* Calm, one-glance layout: one main list, everything else behind tabs */
 :root{color-scheme:light dark;
 --bg:light-dark(#f5f5f7,#000);--card:light-dark(#fff,#1c1c1e);--fill:light-dark(#f2f2f7,#2c2c2e);
---ink:light-dark(#1d1d1f,#f5f5f7);--sub:light-dark(#6e6e73,#98989d);--sep:light-dark(rgba(60,60,67,.14),rgba(84,84,88,.6));
---blue:light-dark(#0071e3,#2997ff);--red:light-dark(#ff3b30,#ff453a);--green:light-dark(#34c759,#30d158);--orange:light-dark(#ff9500,#ff9f0a);
---shadow:light-dark(0 4px 24px rgba(0,0,0,.06),none);--r:18px}
+--ink:light-dark(#1d1d1f,#f5f5f7);--sub:light-dark(#86868b,#98989d);--sep:light-dark(rgba(60,60,67,.13),rgba(84,84,88,.55));
+--blue:light-dark(#0071e3,#2997ff);--red:light-dark(#ff3b30,#ff453a);--green:light-dark(#34c759,#30d158)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:64px}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip;letter-spacing:-.01em}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:clip}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px}
 .num{font-variant-numeric:tabular-nums}
-.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
-section{padding:72px 0 0}
-.eyebrow{font-size:15px;font-weight:600;color:var(--orange);margin:0 0 6px}
-h2{font-size:clamp(28px,4vw,40px);line-height:1.1;font-weight:700;letter-spacing:-.025em;margin:0 0 10px;text-wrap:balance}
-.lead{color:var(--sub);font-size:19px;line-height:1.42;max-width:44em;margin:0 0 28px}
-.up{color:var(--red)}.dn{color:var(--green)}
-small,.sub{color:var(--sub)}
+.sub{color:var(--sub)}.up{color:var(--red)}.dn{color:var(--green)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 
 <style>
-.navbar{position:sticky;top:0;z-index:10;background:light-dark(rgba(245,245,247,.72),rgba(22,22,23,.72));backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:.5px solid var(--sep)}
-.navbar .wrap{display:flex;align-items:center;gap:20px;height:52px}
-.brand{font-weight:600;font-size:17px;white-space:nowrap}
-.links{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin-left:auto}
-.links::-webkit-scrollbar{display:none}
-.links a{flex:none;color:var(--ink);opacity:.8;text-decoration:none;font-size:13px;padding:6px 10px;border-radius:99px}
-.links a:hover{opacity:1;background:var(--fill)}
-@media(max-width:700px){.brand{display:none}.links{margin-left:0}}
+header{padding:40px 0 20px}
+header h1{font-size:34px;font-weight:700;letter-spacing:-.03em;margin:0;line-height:1.1}
+.meta{margin-top:6px;font-size:14px;color:var(--sub);display:flex;flex-wrap:wrap;gap:4px 10px}
+.okmark{color:var(--green);font-weight:500}
 </style>
-<nav class="navbar"><div class="wrap"><span class="brand">處置股試算</span>
-  <div class="links"><a href="#ladder">差 1 次</a><a href="#watch">差 2 次</a><a href="#now">處置中</a><a href="#bt">命中率</a><a href="#after">股價表現</a><a href="#verify">驗證</a><a href="#method">說明</a></div>
-</div></nav>
-
-<style>
-.hero{padding:76px 0 8px;text-align:center}
-.hero h1{font-size:clamp(40px,6.4vw,72px);line-height:1.04;font-weight:700;letter-spacing:-.035em;margin:0 auto 16px;max-width:15em;text-wrap:balance}
-.nw{display:inline-block}
-.hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--orange),var(--red));-webkit-background-clip:text;background-clip:text;color:transparent}
-.hero p.lead{margin:0 auto 10px;max-width:34em}
-.stamp{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--sub);background:var(--card);padding:7px 14px;border-radius:99px;box-shadow:var(--shadow);margin-bottom:26px}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 25%,transparent)}
-.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:44px;text-align:left}
-.tile{background:var(--card);border-radius:var(--r);padding:22px;box-shadow:var(--shadow)}
-.tile b{display:block;font-size:clamp(30px,3.6vw,40px);font-weight:700;letter-spacing:-.03em;line-height:1.1;margin-bottom:6px}
-.tile>span{font-size:14px;color:var(--sub);line-height:1.4;display:block}
-@media(max-width:820px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style>
-<header class="hero"><div class="wrap">
-  <div class="stamp"><span class="dot"></span><span id="dateline">載入中…</span></div>
-  <h1><span class="nw">收平盤就觸發，</span><span class="nw"><em><span id="h-flat">—</span>%</em> 隔天被處置。</span></h1>
-  <p class="lead">每個交易日晚上自動抓證交所、櫃買的官方資料，照處置規則逐日重算、逆推觸發價，並且每天跟官方名單對答案。</p>
-  <div class="tiles">
-    <div class="tile"><b class="num" id="k-n1">—</b><span id="k-n1t">差 1 次就處置</span></div>
-    <div class="tile"><b class="num" id="k-hit">—</b><span id="k-hitt">「差 1 次」隔天真的處置</span></div>
-    <div class="tile"><b class="num" id="k-replay">—</b><span>規則重播：實際處置對中次數</span></div>
-    <div class="tile"><b class="num" id="k-fwd">—</b><span id="k-fwdt">上線後實際命中</span></div>
-  </div>
+<header><div class="wrap">
+  <h1>明天可能被處置</h1>
+  <div class="meta"><span id="dateline">載入中…</span><span id="offc"></span></div>
 </div></header>
 
 <style>
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:16px}
-.card{background:var(--card);border-radius:var(--r);padding:22px 22px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:14px}
-.ch{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-.ch h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
-.ch .code{display:block;font-size:13px;color:var(--sub);font-weight:500;margin-bottom:2px}
-.price{text-align:right}.price b{font-size:21px;font-weight:600;display:block;line-height:1.2}.price span{font-size:13px;color:var(--sub)}
-.pills{display:flex;flex-wrap:wrap;gap:6px}
-.pill{font-size:12px;font-weight:500;padding:4px 10px;border-radius:99px;background:var(--fill);color:var(--sub)}
-.pill.hot{background:color-mix(in srgb,var(--orange) 16%,transparent);color:light-dark(#c25e00,var(--orange))}
-.prob{display:flex;align-items:baseline;gap:10px}
-.prob b{font-size:44px;font-weight:700;letter-spacing:-.04em;line-height:1}
-.prob span{font-size:13px;color:var(--sub);line-height:1.35}
-.rng{position:relative;height:6px;border-radius:99px;background:var(--fill);margin:18px 0 22px}
-.seg{position:absolute;top:0;bottom:0;border-radius:99px}.seg.u{background:var(--red)}.seg.d{background:var(--green)}
-.knob{position:absolute;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3),0 0 0 .5px rgba(0,0,0,.08)}
-.rl{position:absolute;top:14px;font-size:12px;color:var(--sub);white-space:nowrap}.rl.l{left:0}.rl.r{right:0}
-.rows{border-top:.5px solid var(--sep);font-size:15px}
-.rows div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:.5px solid var(--sep)}
-.rows div span:first-child{color:var(--sub);flex:none}
-.rows div span:last-child{text-align:right}
-.try{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.try input{font:inherit;font-size:17px;width:130px;padding:9px 12px;border:0;border-radius:10px;background:var(--fill);color:var(--ink);font-variant-numeric:tabular-nums}
-.try input:focus{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 35%,transparent)}
-.try label{font-size:15px;color:var(--sub)}
-.res{font-size:15px;font-weight:500}
-.empty{background:var(--card);border-radius:var(--r);padding:40px;text-align:center;color:var(--sub)}
-.note{font-size:13px;color:var(--sub);margin:16px 4px 0;line-height:1.5}
+.group{background:var(--card);border-radius:14px;overflow:hidden}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:14px 16px;border-top:.5px solid var(--sep);cursor:pointer;list-style:none}
+details:first-child>.row{border-top:0}
+.row::-webkit-details-marker{display:none}
+.nm{font-size:17px;font-weight:600}.nm small{font-size:13px;font-weight:400;color:var(--sub);margin-left:6px}
+.pr{font-size:22px;font-weight:600;text-align:right;grid-row:span 2;align-self:center;letter-spacing:-.02em}
+.pr small{display:block;font-size:11px;font-weight:400;color:var(--sub);letter-spacing:0;margin-top:-2px}
+.cond{font-size:15px;color:var(--sub)}.cond b{color:var(--ink);font-weight:600}
+.detail{padding:0 16px 16px;font-size:14px;color:var(--sub);line-height:1.6}
+.try{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.try input{font:inherit;font-size:16px;width:120px;padding:8px 10px;border:0;border-radius:9px;background:var(--fill);color:var(--ink)}
+.try input:focus{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 35%,transparent)}
+.foot{font-size:13px;color:var(--sub);margin:10px 4px 0}
+.empty{padding:28px 16px;text-align:center;color:var(--sub)}
 </style>
-<section id="ladder"><div class="wrap">
-  <p class="eyebrow">差 1 次就處置</p>
-  <h2>下一個交易日的收盤價，決定一切。</h2>
-  <p class="lead">紅色線段是收盤落在這裡就會被列第一款注意的區間，綠色是往下跌也會觸發的區間。白點是目前收盤價，兩端是跌停和漲停。也可以輸入假設的收盤價試算。</p>
-  <div class="cards" id="ladders"></div>
-  <p class="note">機率＝回測中同樣條件（同一條規則、離觸發價同樣距離）隔天真的公告處置的比率。「連續 5 日」「10 日內 6 次」用第 1～8 款任一款都能觸發，觸發價只是其中一條路。</p>
-</div></section>
+<main class="wrap">
+  <div class="group" id="main"></div>
+  <p class="foot">觸發＝達到第一款注意標準。機率＝過去同樣情況隔天真的被公告處置的比例。點一下可以自己試算。</p>
+</main>
 
 <style>
-.list{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
-.list table{width:100%;border-collapse:collapse;font-size:15px}
-.list th{font-size:13px;font-weight:500;color:var(--sub);text-align:left;padding:14px 16px 10px;white-space:nowrap}
-.list td{padding:13px 16px;border-top:.5px solid var(--sep);white-space:nowrap;vertical-align:middle}
-.list td.r,.list th.r{text-align:right;font-variant-numeric:tabular-nums}
-.list .nm b{font-weight:600}.list .nm small{display:block;font-size:12px}
-.scroll{overflow-x:auto}
-.badge{display:inline-block;font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;background:var(--fill);color:var(--sub)}
-.badge.go{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
-@media(max-width:640px){.hm{display:none}.list td,.list th{padding-left:12px;padding-right:12px}}
-@media(max-width:640px){.stack thead{display:none}.stack tr{display:block;padding:10px 16px;border-top:.5px solid var(--sep)}.stack tr:first-child{border-top:0}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;white-space:normal;text-align:right}.stack td::before{content:attr(data-l);color:var(--sub);text-align:left;flex:none}.stack td.nm::before{content:none}.stack td.nm{text-align:left}}
+.tabs{display:flex;background:var(--fill);border-radius:9px;padding:2px;margin:36px 0 12px}
+.tabs button{flex:1;font:inherit;font-size:13px;font-weight:500;border:0;background:none;color:var(--ink);padding:7px 4px;border-radius:7px;cursor:pointer;min-height:34px}
+.tabs button[aria-selected=true]{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.pane{display:none}.pane.on{display:block}
+.li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-top:.5px solid var(--sep);font-size:15px}
+.li:first-child{border-top:0}
+.li .r{text-align:right;white-space:nowrap}
+.li small{display:block;font-size:12px;color:var(--sub)}
+.more{display:block;width:100%;font:inherit;font-size:15px;color:var(--blue);background:none;border:0;border-top:.5px solid var(--sep);padding:13px;cursor:pointer}
+.note{font-size:13px;color:var(--sub);margin:10px 4px 0;line-height:1.5}
+footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;line-height:1.6}
 </style>
-<section id="watch"><div class="wrap">
-  <p class="eyebrow">差 2 次</p>
-  <h2>還要連兩天被列注意。</h2>
-  <p class="lead" id="watch-lead"></p>
-  <div class="list scroll"><table id="t2"><thead><tr><th>股票</th><th class="hm">規則</th><th class="r hm">收盤</th><th class="r">往上觸發價</th><th class="r">需要</th><th class="r hm">往下觸發價</th></tr></thead><tbody></tbody></table></div>
-</div></section>
-
-<section id="now"><div class="wrap">
-  <p class="eyebrow">處置中</p>
-  <h2>正在處置的股票。</h2>
-  <p class="lead">8/10 新制後一般處置 5 個營業日，含當沖過高 7 個營業日；撮合約每 2 分鐘一次（變更交易方法約 10 分鐘，分盤交易約 45 分鐘）。</p>
-  <div class="list scroll"><table id="t3"><thead><tr><th>股票</th><th class="hm">公告日</th><th class="hm">原因</th><th>次別</th><th class="r">處置期間</th></tr></thead><tbody></tbody></table></div>
-</div></section>
-
-<style>
-.bars{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 22px}
-.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 7em;gap:16px;align-items:center;padding:14px 0;border-bottom:.5px solid var(--sep);font-size:15px}
-.bar:last-child{border-bottom:0}
-.track{height:8px;border-radius:99px;background:var(--fill);overflow:hidden}
-.fill{height:100%;border-radius:99px;background:var(--blue);transform-origin:left;animation:grow .9s cubic-bezier(.2,.8,.2,1) both}
-@keyframes grow{from{transform:scaleX(0)}}
-.bar .v{text-align:right}.bar .v b{font-size:20px;font-weight:600;letter-spacing:-.02em}.bar .v small{display:block;font-size:12px}
-@media(max-width:600px){.bar{grid-template-columns:1fr auto}.track{grid-column:1/-1;grid-row:2}}
-.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px;margin-top:16px}
-.duo h3{font-size:15px;font-weight:600;margin:0;padding:16px 16px 4px}
-</style>
-<section id="bt"><div class="wrap">
-  <p class="eyebrow">命中率</p>
-  <h2>離觸發價越近，越可能被處置。</h2>
-  <p class="lead" id="bt-lead"></p>
-  <div class="bars" id="b1"></div>
-  <div class="duo">
-    <div class="list scroll"><h3>依處置規則</h3><table id="t4"><thead><tr><th>規則</th><th class="r">上市</th><th class="r">上櫃</th><th class="r">合計</th></tr></thead><tbody></tbody></table></div>
-    <div class="list scroll"><h3>上線後每天的預測</h3><table id="t7"><thead><tr><th>資料日</th><th class="r">差 1 次</th><th class="r">隔天處置</th><th>沒預測到</th></tr></thead><tbody></tbody></table></div>
+<section class="wrap">
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-p="p2">差 2 次</button>
+    <button role="tab" aria-selected="false" data-p="p3">處置中</button>
+    <button role="tab" aria-selected="false" data-p="p4">準不準</button>
+    <button role="tab" aria-selected="false" data-p="p5">處置後股價</button>
   </div>
-</div></section>
+  <div class="pane on" id="p2"><div class="group" id="l2"></div><p class="note">還要連兩天被列注意才會處置。右邊是明天收盤要到的價位。</p></div>
+  <div class="pane" id="p3"><div class="group" id="l3"></div></div>
+  <div class="pane" id="p4"><div class="group" id="l4"></div><p class="note" id="n4"></p></div>
+  <div class="pane" id="p5"><div class="group" id="l5"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p></div>
+</section>
 
-<style>
-.seg-c{display:inline-flex;background:var(--fill);border-radius:10px;padding:2px;margin:0 0 16px}
-.seg-c button{font:inherit;font-size:14px;font-weight:500;border:0;background:none;color:var(--ink);padding:7px 18px;border-radius:8px;cursor:pointer;min-height:36px}
-.seg-c button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.12)}
-.big2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-bottom:16px}
-.big2 .tile b{font-size:34px}
-</style>
-<section id="after"><div class="wrap">
-  <p class="eyebrow">處置前後的股價</p>
-  <h2>8/10 新制後，處置第一天不再固定下跌。</h2>
-  <p class="lead">從公告處置當天收盤價起算的報酬中位數，括號內是上漲機率。已扣掉大盤當天漲跌做檢定。</p>
-  <div class="big2" id="big2"></div>
-  <div class="seg-c" role="group" aria-label="市場"><button data-m="twse" aria-pressed="true">上市</button><button data-m="tpex" aria-pressed="false">上櫃</button></div>
-  <div class="list scroll"><table id="t6"><thead><tr><th>組別</th><th class="r">次數</th><th class="r">公告前 5 日</th><th class="r">隔天開盤</th><th class="r">處置第 1 天</th><th class="r">第 3 天</th><th class="r">處置結束</th><th class="r">結束後 5 日</th><th class="r">結束後 10 日</th></tr></thead><tbody></tbody></table></div>
-  <p class="note">沒有還原除權息、沒有扣交易成本。新制前後是同一段行情、沒有對照組，時間因素沒辦法完全排除。</p>
-</div></section>
-
-<style>
-.checks{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:4px 22px}
-.chk{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 14px;padding:16px 0;border-bottom:.5px solid var(--sep)}
-.chk:last-child{border-bottom:0}
-.chk svg{width:24px;height:24px;margin-top:1px}
-.chk b{font-weight:600;display:block;margin-bottom:2px}
-.chk span{color:var(--sub);font-size:15px;line-height:1.45}
-</style>
-<section id="verify"><div class="wrap">
-  <p class="eyebrow">驗證</p>
-  <h2>每一步，都拿原始資料對過。</h2>
-  <p class="lead">每天自動重跑，下面的數字會跟著新資料更新。</p>
-  <div class="checks" id="ver"></div>
-</div></section>
-
-<style>
-.mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
-.mgrid .tile h3{font-size:19px;font-weight:600;margin:0 0 8px;letter-spacing:-.02em}
-.mgrid .tile p,.mgrid .tile li{font-size:15px;color:var(--sub);line-height:1.5;margin:0 0 6px}
-.mgrid .tile ul{margin:0;padding-left:1.1em}
-footer{padding:56px 0 64px;text-align:center;font-size:12px;color:var(--sub)}
-</style>
-<section id="method"><div class="wrap">
-  <p class="eyebrow">說明</p>
-  <h2>怎麼算的。</h2>
-  <div class="mgrid">
-    <div class="tile"><h3>處置規則</h3><ul><li>連續 3 個營業日都是第一款</li><li>連續 5 個營業日（第 1～8 款）</li><li>10 個營業日內有 6 天（第 1～8 款）</li><li>30 個營業日內有 12 天（第 1～8 款）</li></ul><p style="margin-top:8px">次數從上一次處置公告的隔天重新算。第十三款（當沖）不算次數，但會讓處置期間變 7 天。</p></div>
-    <div class="tile"><h3>第一款觸發價</h3><p>6 日累積漲跌幅＝每天漲跌幅截到小數 2 位再相加。觸發價取可以掛單的價位，收盤未滿 5 元不適用。</p><ul><li>上市：超過 32%，或超過 25% 且頭尾價差 ≥ 50 元</li><li>上櫃：超過 30%，或超過 23% 且價差 ≥ 40 元</li><li>還要跟全市場平均差 20% 以上</li></ul></div>
-    <div class="tile"><h3>已知限制</h3><ul><li>沒算「跟同類股平均差 20%」，法規沒定義同類股怎麼分</li><li>第 2～8 款（週轉率、本益比、券商集中度等）沒逆推</li><li>除權息日的漲跌幅還沒用參考價修正</li><li>只算普通股（4 位數代號）</li></ul></div>
-    <div class="tile"><h3>資料來源</h3><p>證交所、櫃買中心的「公布注意」「公布處置」「可能達處置標準」公告，以及每日收盤行情。每個交易日 20:17 和 21:47 自動更新。</p><p>僅供參考，不是買賣建議，請以官方公告為準。</p></div>
-  </div>
-</div></section>
-<footer>處置股試算引擎 · 資料來源：臺灣證券交易所、證券櫃檯買賣中心</footer>
+<footer class="wrap">資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>只算第一款觸發價；僅供參考，不是買賣建議，請以官方公告為準</footer>
 
 <script>
 {
@@ -217,82 +92,69 @@ const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2})
 const pct=(v,s=1)=>v==null?'—':(v>0?'+':'')+(+v).toFixed(s)+'%';
 const cls=v=>v>0?'up':v<0?'dn':'';
 const rate=a=>a&&a[1]?Math.round(a[0]/a[1]*100):null;
-const fr=a=>a&&a[1]?`${rate(a)}% <small>${a[0]}/${a[1]}</small>`:'—';
 const sum2=(a,b)=>[(a?.[0]||0)+(b?.[0]||0),(a?.[1]||0)+(b?.[1]||0)];
 const md=d=>d?`${+d.slice(4,6)}/${+d.slice(6)}`:'—';
 const MK={twse:'上市',tpex:'上櫃'};
-const ICON={ok:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="var(--green)"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  bad:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="var(--red)"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
-  info:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="var(--fill)"/><path d="M12 11v6M12 7.5v.5" stroke="var(--sub)" stroke-width="2.2" stroke-linecap="round"/></svg>'};
 
 function render(J){
-  const W=J.twse, X=J.tpex;
-  $('#dateline').textContent=`${md(W.date)} 收盤資料 · 更新於 ${J.generated.slice(5)}`;
+  const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
-  $('#h-flat').textContent=rate(bt('A_flat'))??'—';
-  const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
-  $('#k-replay').textContent=`${rp[0]}/${rp[1]}`;
+  $('#dateline').textContent=`${md(W.date)} 收盤 · ${J.generated.slice(11)} 更新`;
+  const fresh=O.twse.fresh!==false&&O.tpex.fresh!==false;
+  if(fresh) $('#offc').innerHTML=O.twse.same&&O.tpex.same?'<span class="okmark">✓ 與官方名單一致</span>':'<span class="up">與官方名單不同</span>';
+
   const all=[...W.now.map(x=>({...x,m:'twse'})),...X.now.map(x=>({...x,m:'tpex'}))];
   const n1=all.filter(x=>x.n===1), n2=all.filter(x=>x.n===2);
-  const O=J.official, same=O.twse.same&&O.tpex.same, fresh=O.twse.fresh!==false&&O.tpex.fresh!==false;
-  $('#k-n1').textContent=`${n1.length} 檔`;
-  $('#k-n1t').textContent=`差 1 次就處置${fresh?(same?'，與官方名單完全一致':'，與官方名單有差異'):''}`;
-  const h1=sum2(W.hit1,X.hit1); $('#k-hit').textContent=rate(h1)+'%'; $('#k-hitt').textContent=`「差 1 次」隔天真的處置（${h1[0]}/${h1[1]}）`;
-  const fw=J.forward||[]; const fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
-  $('#k-fwd').textContent=fh[1]?rate(fh)+'%':'累積中'; $('#k-fwdt').textContent=fh[1]?`上線後實際命中（${fh[0]}/${fh[1]}，事前預測）`:'上線後實際命中率，從下一個交易日開始累積';
-
-  const LAB={flat:'收平盤就觸發',le3:'需漲跌 ≤3%','3to6':'需漲跌 3～6%','6to10':'需漲跌 6～10%',none:'漲跌停也到不了',na:''};
-  const prob=x=>{ if(x.rule==='連續3日第1款'){const k=x.req==null?'na':x.req<=0?'flat':x.req<=3?'le3':x.req<=6?'3to6':x.req<=9.9?'6to10':'none'; return [rate(bt('A_'+k)),`連續 3 日第一款<br>${LAB[k]}`];}
-    return [rate(sum2(W.byRule[x.rule],X.byRule[x.rule])),`${x.rule}規則<br>第 1～8 款任一款都算`]; };
-  const pos=(v,x)=>Math.max(0,Math.min(100,(v-x.ld)/(x.lu-x.ld)*100));
-  n1.sort((a,b)=>(prob(b)[0]||0)-(prob(a)[0]||0));
-  $('#ladders').innerHTML=n1.length?n1.map((x,i)=>{
-    const [p,basis]=prob(x); const P=v=>(v/x.close-1)*100;
-    const upTxt=x.lt5?'未滿 5 元不適用':x.up==null?'漲停也到不了':x.up<=x.ld?'跌停也會觸發':x.up<=x.close?`≥ ${f2(x.up)}（跌 ${Math.abs(P(x.up)).toFixed(1)}% 內都算）`:`≥ ${f2(x.up)}（需漲 ${P(x.up).toFixed(2)}%）`;
-    return `<article class="card">
-     <div class="ch"><div><span class="code">${esc(x.code)} · ${MK[x.m]}</span><h3>${esc(x.name)}</h3></div><div class="price"><b class="num">${f2(x.close)}</b><span>收盤</span></div></div>
-     <div class="pills"><span class="pill hot">${esc(x.rule)}</span><span class="pill">連續第一款 ${x.run} 天</span><span class="pill">10 日注意 ${x.c10} 次</span></div>
-     <div class="prob"><b class="num">${p??'—'}%</b><span>回測處置機率<br>${basis}</span></div>
-     ${x.lu?`<div class="rng">${x.up!=null&&!x.lt5?`<div class="seg u" style="left:${pos(Math.max(x.up,x.ld),x)}%;right:0"></div>`:''}${x.dn!=null?`<div class="seg d" style="left:0;width:${pos(x.dn,x)}%"></div>`:''}<div class="knob" style="left:${pos(x.close,x)}%"></div><span class="rl l">跌停 ${f2(x.ld)}</span><span class="rl r">漲停 ${f2(x.lu)}</span></div>`:''}
-     <div class="rows"><div><span>往上觸發</span><span class="up">${upTxt}</span></div><div><span>往下觸發</span><span class="dn">${x.dn==null?'跌停也到不了':'≤ '+f2(x.dn)}</span></div></div>
-     <div class="try"><label for="p${i}">假設收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span class="res" id="r${i}"></span></div>
-    </article>`;}).join('')
-    :'<div class="empty">今天沒有差 1 次的股票。</div>';
+  const prob=x=>{ if(x.rule==='連續3日第1款'){const k=x.req==null?'na':x.req<=0?'flat':x.req<=3?'le3':x.req<=6?'3to6':x.req<=9.9?'6to10':'none'; return rate(bt('A_'+k));}
+    return rate(sum2(W.byRule[x.rule],X.byRule[x.rule])); };
+  // one plain sentence: what close price leads to disposal
+  const cond=x=>{
+    if(x.lt5) return '股價未滿 5 元，要看其他條件';
+    const other=x.rule!=='連續3日第1款'?'，或其他條件':'';
+    if(x.up==null) return x.dn==null?'股價很難觸發，要看其他條件':`收 <b>≤ ${f2(x.dn)}</b> 就觸發${other}`;
+    if(x.up<=x.ld) return `<b>不管漲跌都會觸發</b>`;
+    if(x.up<=x.close) return `收 <b>≥ ${f2(x.up)}</b> 就觸發（平盤也算）`;
+    return `收 <b>≥ ${f2(x.up)}</b> 就觸發（要漲 ${(x.up/x.close*100-100).toFixed(1)}%）${other}`;
+  };
+  n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0));
+  $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
+    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
+    <div class="detail">今天收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。
+      <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
+  </details>`).join(''):'<div class="empty">明天沒有差 1 次就觸發的股票</div>';
   n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
-    const ch=(p/x.close-1)*100, hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
-    o.innerHTML=`<span class="${cls(ch)} num">${pct(ch,2)}</span> · ${hit?'<span style="color:var(--orange)">會被列第一款</span>':'<span class="sub">不會觸發</span>'}${x.lu&&(p>x.lu||p<x.ld)?' <small>（超過漲跌停）</small>':''}`;}; j(); inp.addEventListener('input',j);});
+    const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
+    o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':'不會觸發'}`;}; j(); inp.addEventListener('input',j);});
 
-  const h2=sum2(W.hit2,X.hit2);
-  $('#watch-lead').textContent=`回測中「差 2 次」的股票，兩天後真的被處置的有 ${rate(h2)}%（${h2[0]}/${h2[1]}）。觸發價是下一個交易日要收到多少，才會再累積一次。`;
   n2.sort((a,b)=>(a.req??99)-(b.req??99));
-  $('#t2 tbody').innerHTML=n2.map(x=>`<tr><td class="nm"><b>${esc(x.name)}</b><small>${esc(x.code)} · ${MK[x.m]}</small></td><td class="hm"><span class="badge">${esc(x.rule)}</span></td><td class="r hm">${f2(x.close)}</td><td class="r" data-l="往上觸發價">${x.lt5?'不適用':x.up==null?'漲停到不了':f2(x.up)}</td><td class="r" data-l="需要">${x.lt5?'<span class="sub">未滿 5 元</span>':x.req==null||x.req>=99?'—':x.req===0?'<span class="badge go">收平盤即可</span>':`<span class="up">${pct(x.req,2)}</span>`}</td><td class="r hm">${x.dn==null?'<span class="sub">跌停到不了</span>':f2(x.dn)}</td></tr>`).join('')||'<tr><td colspan="6" class="sub">今天沒有</td></tr>';
+  const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
+  const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map(row2).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
+    const b=$('#more'); if(b) b.addEventListener('click',()=>draw2(999));};
+  draw2(8);
+
   const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>b.pub.localeCompare(a.pub));
-  $('#t3 tbody').innerHTML=cur.map(x=>`<tr><td class="nm"><b>${esc(x.name)}</b><small>${esc(x.code)} · ${MK[x.m]}</small></td><td class="hm">${md(x.pub)}</td><td class="hm">${esc(x.reason)}</td><td><span class="badge">${esc(x.measure)}</span></td><td class="r" data-l="處置期間">${esc(x.period)}</td></tr>`).join('')||'<tr><td colspan="5" class="sub">目前沒有</td></tr>';
+  $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${esc(x.period)}<small>${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
 
-  const aAll=['flat','le3','3to6','6to10'].map(k=>bt('A_'+k)).reduce((a,b)=>sum2(a,b),[0,0]);
-  $('#bt-lead').textContent=`回測 ${md(W.btFrom)}～${md(W.date)}，每天列出「差 1 次」的股票，看隔天有沒有真的公告處置。下面是最常見的「連續 3 日第一款」（占 ${Math.round(aAll[1]/h1[1]*100)}%），依離觸發價的距離分組：`;
-  $('#b1').innerHTML=[['收平盤就觸發','flat'],['需漲跌 ≤ 3%','le3'],['需漲跌 3～6%','3to6'],['需漲跌 6～10%','6to10']].map(([l,k])=>{const a=bt('A_'+k);return `<div class="bar"><span>${l}</span><div class="track"><div class="fill" style="width:${a[1]?a[0]/a[1]*100:0}%"></div></div><span class="v"><b class="num">${rate(a)??'—'}%</b><small>${a[0]}/${a[1]}</small></span></div>`;}).join('');
-  $('#t4 tbody').innerHTML=[['連續3日第1款','連續 3 日第一款'],['連續5日','連續 5 日'],['10日內6次','10 日內 6 次'],['30日內12次','30 日內 12 次']].map(([k,l])=>`<tr><td>${l}</td><td class="r">${fr(W.byRule[k])}</td><td class="r">${fr(X.byRule[k])}</td><td class="r">${fr(sum2(W.byRule[k],X.byRule[k]))}</td></tr>`).join('')+`<tr><td><b>全部</b></td><td class="r">${fr(W.hit1)}</td><td class="r">${fr(X.hit1)}</td><td class="r"><b>${fr(h1)}</b></td></tr>`;
-  $('#t7 tbody').innerHTML=[...fw].reverse().slice(0,20).map(r=>`<tr><td>${md(r.date)} → ${md(r.next)}</td><td class="r">${r.n}</td><td class="r">${r.hit}</td><td>${r.missed.length?esc(r.missed.join('、')):'<span class="sub">—</span>'}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">從下一個交易日開始累積</td></tr>';
-
-  const big=(m,S)=>{const e=S.excess_d1;return `<div class="tile"><span>${m}・處置第 1 天（扣掉大盤）</span><b class="num" style="margin-top:6px"><span class="${cls(e.old)}">${pct(e.old)}</span> <span class="sub" style="font-weight:400">→</span> <span class="${cls(e.new)}">${pct(e.new)}</span></b><span>8/10 新制前 → 新制後 · p=${e.p}（${e.p!=null&&e.p<0.05?'不太像運氣':'可能是運氣'}）</span></div>`;};
-  $('#big2').innerHTML=big('上市',W.stats)+big('上櫃',X.stats);
-  const G=[['all','全部'],['first','第一次處置'],['again','再次處置'],['old','8/10 前'],['new','8/10 後']];
-  const t6=m=>{const S=J[m].stats; $('#t6 tbody').innerHTML=G.map(([k,l])=>{const g=S[k];return `<tr><td>${l}</td><td class="r">${g.n}</td>${['pre5','o1','d1','d3','end','a5','a10'].map(c=>`<td class="r"><span class="${cls(g[c][0])}">${pct(g[c][0])}</span> <small>${g[c][1]==null?'':Math.round(g[c][1])+'%'}</small></td>`).join('')}</tr>`;}).join('');};
-  t6('twse');
-  document.querySelectorAll('.seg-c button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.seg-c button').forEach(x=>x.setAttribute('aria-pressed',x===b));t6(b.dataset.m);}));
-
-  const ofl=m=>O[m].fresh===false?`官方名單日期 ${md(O[m].officialDate)} 跟資料日不同，今天不比`:`官方 ${O[m].official.join('、')||'無'}；引擎 ${O[m].mine.join('、')||'無'}`;
-  const tr=[0,1,2].map(i=>W.trigger[i]+X.trigger[i]);
-  const V=[
-    [fresh?(same?'ok':'bad'):'info','跟官方「可能達處置標準」名單比對',`上市：${ofl('twse')}。上櫃：${ofl('tpex')}。`],
-    [W.replay[1]+X.replay[1]===0?'ok':'bad','規則重播',`實際處置 ${rp[1]} 次，重播對中 ${rp[0]} 次，多報 ${W.replay[1]+X.replay[1]} 次。`],
-    ['ok','處置前一天有在「差 1 次」名單',`上市 ${W.recall[0]}/${W.recall[1]}、上櫃 ${X.recall[0]}/${X.recall[1]}。`],
-    ['info','觸發價準度',`收盤到觸發價 → 真的被列第一款：上市 ${rate([W.trigger[0],W.trigger[0]+W.trigger[1]])}%、上櫃 ${rate([X.trigger[0],X.trigger[0]+X.trigger[1]])}%。被列第一款的，有 ${rate([tr[0],tr[0]+tr[2]])}% 收盤有到觸發價。`],
-    ['ok','沒有偷看未來','回測每天只用當天收盤前已公告的資料，大盤平均也只用當天的。'],
+  const h1=sum2(W.hit1,X.hit1), fw=J.forward||[], fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
+  const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
+  const L=[
+    ['上線後實際命中', fh[1]?`${rate(fh)}%`:'累積中', fh[1]?`${fh[0]}/${fh[1]}，事前預測`:'從下一個交易日開始算'],
+    ['收平盤就觸發 → 隔天處置', rate(bt('A_flat'))+'%', `${bt('A_flat')[0]}/${bt('A_flat')[1]}，回測`],
+    ['要漲 3% 以內', rate(bt('A_le3'))+'%', '回測'],
+    ['要漲 3～10%', rate(sum2(bt('A_3to6'),bt('A_6to10')))+'%', '回測'],
+    ['所有「差 1 次」', rate(h1)+'%', `${h1[0]}/${h1[1]}，回測`],
+    ['規則重算 vs 實際處置', `${rp[0]}/${rp[1]}`, '幾乎全對'],
   ];
-  $('#ver').innerHTML=V.map(([k,t,d])=>`<div class="chk">${ICON[k]}<div><b>${t}</b><span>${esc(d)}</span></div></div>`).join('');
+  $('#l4').innerHTML=L.map(([a,b,c])=>`<div class="li"><span>${a}</span><span class="r num"><b style="font-weight:600">${b}</b><small>${c}</small></span></div>`).join('');
+  $('#n4').textContent=`回測期間 ${md(W.btFrom)}～${md(W.date)}。離觸發價越近，越容易真的被處置。`;
+
+  const P=[['上市',W.stats.excess_d1],['上櫃',X.stats.excess_d1]];
+  $('#l5').innerHTML=P.map(([m,e])=>`<div class="li"><span>${m} 處置第 1 天<small>8/10 新制前 → 新制後</small></span><span class="r num"><span class="${cls(e.old)}">${pct(e.old)}</span> → <b class="${cls(e.new)}">${pct(e.new)}</b></span></div>`).join('')
+    +[['上市',W.stats],['上櫃',X.stats]].map(([m,S])=>`<div class="li"><span>${m} 再次處置第 1 天<small>全部期間</small></span><span class="r num ${cls(S.again.d1[0])}">${pct(S.again.d1[0])}</span></div>`).join('');
 }
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));}));
 fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(render).catch(e=>{$('#dateline').textContent='資料載入失敗';console.error(e);});
 }
 </script>
