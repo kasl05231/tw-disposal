@@ -26,12 +26,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system
 
 <style>
 header{padding:40px 0 20px}
-header h1{font-size:34px;font-weight:700;letter-spacing:-.03em;margin:0;line-height:1.1}
+header h1{font-size:clamp(26px,7vw,34px);font-weight:700;letter-spacing:-.03em;margin:0;line-height:1.1}
 .meta{margin-top:6px;font-size:14px;color:var(--sub);display:flex;flex-wrap:wrap;gap:4px 10px}
 .okmark{color:var(--green);font-weight:500}
 </style>
 <header><div class="wrap">
-  <h1>明天可能被處置</h1>
+  <h1 id="ttl">可能被處置</h1>
   <div class="meta"><span id="dateline">載入中…</span><span id="offc"></span></div>
 </div></header>
 
@@ -76,7 +76,7 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
     <button role="tab" aria-selected="false" data-p="p4">準不準</button>
     <button role="tab" aria-selected="false" data-p="p5">處置後股價</button>
   </div>
-  <div class="pane on" id="p2"><div class="group" id="l2"></div><p class="note">還要連兩天被列注意才會處置。右邊是明天收盤要到的價位。</p></div>
+  <div class="pane on" id="p2"><div class="group" id="l2"></div><p class="note">還要連兩天被列注意才會處置。右邊是下一個交易日收盤要到的價位。</p></div>
   <div class="pane" id="p3"><div class="group" id="l3"></div></div>
   <div class="pane" id="p4"><div class="group" id="l4"></div><p class="note" id="n4"></p></div>
   <div class="pane" id="p5"><div class="group" id="l5"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p></div>
@@ -99,7 +99,11 @@ const MK={twse:'上市',tpex:'上櫃'};
 function render(J){
   const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
-  $('#dateline').textContent=`${md(W.date)} 收盤 · ${J.generated.slice(11)} 更新`;
+  // next weekday after the data date (holidays not handled)
+  const nd=new Date(+W.date.slice(0,4),+W.date.slice(4,6)-1,+W.date.slice(6)); do{nd.setDate(nd.getDate()+1);}while(nd.getDay()===0||nd.getDay()===6);
+  const wk='日一二三四五六'[nd.getDay()];
+  $('#ttl').textContent=`${nd.getMonth()+1}/${nd.getDate()}（${wk}）收盤後可能被處置`;
+  $('#dateline').textContent=`依 ${md(W.date)} 收盤資料 · ${J.generated.slice(11)} 更新`;
   const fresh=O.twse.fresh!==false&&O.tpex.fresh!==false;
   if(fresh) $('#offc').innerHTML=O.twse.same&&O.tpex.same?'<span class="okmark">✓ 與官方名單一致</span>':'<span class="up">與官方名單不同</span>';
 
