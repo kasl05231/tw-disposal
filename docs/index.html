@@ -53,7 +53,7 @@ details:first-child>.row{border-top:0}
 </style>
 <main class="wrap">
   <div class="group" id="main"></div>
-  <p class="foot">觸發＝達到第一款注意標準。機率＝過去同樣情況隔天真的被公告處置的比例。點一下可以自己試算。</p>
+  <p class="foot">觸發＝達到第一款注意標準。機率＝過去同樣情況隔天真的被公告處置的比例。依機率高到低排，同機率的離觸發價近的在前。點一下可以自己試算。</p>
 </main>
 
 <style>
@@ -120,7 +120,7 @@ function render(J){
     if(x.up<=x.close) return `收 <b>≥ ${f2(x.up)}</b> 就觸發（平盤也算）`;
     return `收 <b>≥ ${f2(x.up)}</b> 就觸發（要漲 ${(x.up/x.close*100-100).toFixed(1)}%）${other}`;
   };
-  n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0));
+  n1.forEach(x=>x.p=prob(x)); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // prob high->low, then closer to trigger, then code
   $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
     <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="pr num">${x.p??'—'}%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
     <div class="detail">今天收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。
@@ -130,13 +130,13 @@ function render(J){
     const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
     o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':'不會觸發'}`;}; j(); inp.addEventListener('input',j);});
 
-  n2.sort((a,b)=>(a.req??99)-(b.req??99));
+  n2.sort((a,b)=>(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // closest to trigger first, then code
   const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
   const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map(row2).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
     const b=$('#more'); if(b) b.addEventListener('click',()=>draw2(999));};
   draw2(8);
 
-  const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>b.pub.localeCompare(a.pub));
+  const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>b.pub.localeCompare(a.pub)||a.code.localeCompare(b.code)); // newest first, then code
   $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${esc(x.period)}<small>${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
 
   const h1=sum2(W.hit1,X.hit1), fw=J.forward||[], fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
