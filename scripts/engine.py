@@ -1,24 +1,43 @@
-"""Disposal (處置股) engine: replay official rules, reverse-calc trigger prices, backtest, write docs/data.json."""
+"""Disposal (處置股) engine: replays the official rules, reverse-calculates trigger prices
+for clauses 1/2/3/4/6, backtests, and writes docs/data.json and docs/series.json.
+Data is held as numpy matrices [stock x day]; sums keep the old left-to-right order
+so every number matches the earlier version exactly."""
 import json, os, re, math, glob, statistics as st, datetime as dt
+from bisect import bisect_left, bisect_right
+from functools import lru_cache
+import numpy as np
+import orjson
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
-NEW_RULE = "20260810"  # TWSE/TPEx shortened disposal period from this day
-CFG = {"twse": {"hi": 32, "mid": 25, "diff": 50}, "tpex": {"hi": 30, "mid": 23, "diff": 40}}
+NEW_RULE = "20260810"  # disposal period was shortened from this day
+# thresholds from the official rules, checked against past notices
+CFG = {
+    "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5, k3mkt=4,
+                 k4t=10, k4mkt=5, k6pe=60, k6pb=6, k6t=5, k6lots=3000),
+    "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5, k3mkt=4,
+                 k4t=5, k4mkt=3, k6pe=65, k6pb=4, k6t=5, k6lots=0)}
 CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
       "十一": 11, "十二": 12, "十三": 13, "十四": 14}
+RULES = [None, "連續3日第1款", "連續5日", "10日內6次", "30日內12次"]
+PERIOD = re.compile(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$")
+nan = float("nan")
 
 
 def load(path, default=None):
     if not os.path.exists(path):
         return default
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    with open(path, "rb") as f:
+        return orjson.loads(f.read())
 
 
-def roc(s):
-    # new announcements are marked like "*115/12/04"
+@lru_cache(maxsize=None)
+def roc(s):  # "115/12/04" or "*115.12.04" -> "20261204"
     y, m, d = re.split(r"[./]", re.sub(r"^[^0-9]+", "", s.strip()))[:3]
+    return f"{int(y)+1911}{int(m):02d}{int(d):02d}"
+
+
+def ymd(y, m, d):
     return f"{int(y)+1911}{int(m):02d}{int(d):02d}"
 
 
@@ -27,279 +46,12 @@ def kuan(text):
 
 
 def split_reasons(text):
-    """Split official notice text into [(clause no, reason)] pieces."""
+    """Official notice text -> [[clause no, reason], ...]."""
     t = re.sub(r"<[^>]+>", "", text)
-    out = []
-    for m in re.finditer(r"(.+?)[﹝(（]第([一二三四五六七八九十]+)款[﹞)）]", t):
-        r = re.sub(r"^[。，、\s且]+", "", m[1]).strip()
-        out.append([CN.get(m[2], 0), r])
-    return out
+    return [[CN.get(m[2], 0), re.sub(r"^[。，、\s且]+", "", m[1]).strip()]
+            for m in re.finditer(r"(.+?)[﹝(（]第([一二三四五六七八九十]+)款[﹞)）]", t)]
 
 
-def clean_name(s):
-    return re.sub(r"\(.*$", "", s).strip()
-
-
-# ---------- load raw ----------
-def load_market(mkt):
-    notices, punish, names = [], {}, {}
-    for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json"))):
-        for r in load(f, []):
-            code = str(r[1])
-            if not re.fullmatch(r"\d{4}", code):
-                continue
-            notices.append((code, roc(r[5]), kuan(r[4]), r[4]))
-            names[code] = clean_name(r[2])
-    for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_punish", "*.json"))):
-        for r in load(f, []):
-            if mkt == "twse":
-                code, pub, reason, measure, period, name = str(r[2]), roc(r[1]), r[5], r[7], r[6], r[3]
-            else:
-                code, pub, reason, measure, period, name = str(r[2]), roc(r[1]), r[6], r[7], r[5], r[3]
-            if not re.fullmatch(r"\d{4}", code):
-                continue
-            punish[(code, pub)] = (code, pub, reason, measure, period)
-            names.setdefault(code, clean_name(name))
-    # prices: new files have [open, close, volume, shares]; old ones only [open, close]
-    px = {}
-    for sub in (f"px_{mkt}", f"px2_{mkt}"):
-        for f in glob.glob(os.path.join(RAW, sub, "*.json")):
-            px[os.path.basename(f)[:8]] = load(f)
-    return notices, list(punish.values()), names, px
-
-
-# ---------- rule engine ----------
-class Stock:
-    __slots__ = ("k1", "k18", "k13", "pub")
-
-    def __init__(self):
-        self.k1, self.k18, self.k13, self.pub = set(), set(), set(), []
-
-
-def build(notices, punish, D):
-    idx = {d: i for i, d in enumerate(D)}
-    S = {}
-    for code, d, ks, *_ in notices:
-        if d not in idx:
-            continue
-        s = S.setdefault(code, Stock())
-        i = idx[d]
-        if 1 in ks:
-            s.k1.add(i)
-        if any(1 <= k <= 8 for k in ks):
-            s.k18.add(i)
-        if 13 in ks:
-            s.k13.add(i)
-    for code, pub, *_ in punish:
-        if pub in idx:
-            S.setdefault(code, Stock()).pub.append(idx[pub])
-    for s in S.values():
-        s.pub = sorted(set(s.pub))
-    return S
-
-
-def trig(s, t, upto=None, extra=()):
-    """Return rule name if disposal is announced on day t. Counts restart the day after the last disposal announcement.
-    upto: only use real data on/before this day (no look-ahead). extra: hypothetical 第一款 days."""
-    lim = t if upto is None else upto
-    last = max([p for p in s.pub if p < t and p <= lim], default=-1)
-    h1 = lambda i: i > last and ((i in s.k1 and i <= lim) or i in extra)
-    h18 = lambda i: i > last and ((i in s.k18 and i <= lim) or i in extra)
-    if h1(t) and h1(t - 1) and h1(t - 2):
-        return "連續3日第1款"
-    if all(h18(t - j) for j in range(5)):
-        return "連續5日"
-    if h18(t) and sum(h18(t - j) for j in range(10)) >= 6:
-        return "10日內6次"
-    if h18(t) and sum(h18(t - j) for j in range(30)) >= 12:
-        return "30日內12次"
-    return None
-
-
-def need(s, t, most=2):
-    """As of close of day t: 0 = disposed today, 1/2/3 = more 第一款 days needed, 9 = far."""
-    if t in s.pub:
-        return 0, None
-    for n in range(1, most + 1):
-        r = trig(s, t + n, upto=t, extra=set(range(t + 1, t + n + 1)))
-        if r:
-            return n, r
-    return 9, None
-
-
-# ---------- 第一款 trigger price ----------
-def tr2(x):
-    return math.trunc(x * 100 + (1e-7 if x >= 0 else -1e-7)) / 100
-
-
-def tick(p):
-    return 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
-
-
-def rt(p, up):
-    k = tick(p)
-    return round((math.floor(p / k + 1e-9) if up else math.ceil(p / k - 1e-9)) * k, 2)
-
-
-def close(px, D, i, c):
-    if i < 0 or i >= len(D):
-        return None
-    v = px.get(D[i], {}).get(c)
-    return v[1] if v and v[1] else None
-
-
-def k1_hit(P, s5, c0, base, cfg, mk):
-    if P < 5:  # 收盤價未滿5元不適用
-        return False
-    S = s5 + tr2((P / c0 - 1) * 100)
-    a = abs(S)
-    return (a > cfg["hi"] or (a > cfg["mid"] and abs(P - base) >= cfg["diff"])) and abs(S - mk) >= 20
-
-
-def s5_of(px, D, t, c):
-    s5 = 0.0
-    for k in range(5):
-        a, b = close(px, D, t - k, c), close(px, D, t - k - 1, c)
-        if not a or not b:
-            return None
-        s5 += tr2((a / b - 1) * 100)
-    return s5
-
-
-def k1_trigger(px, D, t, c, cfg, mk):
-    s5 = s5_of(px, D, t, c)
-    if s5 is None:
-        return None
-    c0, base = close(px, D, t, c), close(px, D, t - 4, c)
-    lu, ld = rt(c0 * 1.1, True), rt(c0 * 0.9, False)
-    up = dn = None
-    if k1_hit(c0, s5, c0, base, cfg, mk):
-        p = c0
-        while p > ld:
-            q = round(p - tick(p - 1e-9), 2)
-            if not k1_hit(q, s5, c0, base, cfg, mk):
-                break
-            p = q
-        up = p
-    else:
-        p = c0
-        while p < lu:
-            p = round(p + tick(p), 2)
-            if k1_hit(p, s5, c0, base, cfg, mk):
-                up = p
-                break
-    p = c0
-    while p > ld:
-        p = round(p - tick(p - 1e-9), 2)
-        if k1_hit(p, s5, c0, base, cfg, mk) and not (up is not None and p >= up):
-            dn = p
-            break
-    req = min(99 if up is None else max((up / c0 - 1) * 100, 0), 99 if dn is None else max((1 - dn / c0) * 100, 0))
-    return {"close": c0, "s5": round(s5, 2), "up": up, "dn": dn, "req": round(req, 2), "lu": lu, "ld": ld}
-
-
-def market_avg(px, D):
-    """Average 6-day cumulative % of all stocks, per day (used for the 差幅≥20% condition)."""
-    mk = {}
-    for i in range(6, len(D)):
-        tot = n = 0
-        for c, v in px.get(D[i], {}).items():
-            sm = 0.0
-            ok = True
-            for k in range(6):
-                a, b = close(px, D, i - k, c), close(px, D, i - k - 1, c)
-                if not a or not b:
-                    ok = False
-                    break
-                sm += (a / b - 1) * 100
-            if ok:
-                tot += sm
-                n += 1
-        mk[D[i]] = tot / n if n else 0.0
-    return mk
-
-
-def bucket(q):
-    return "flat" if q <= 0 else "le3" if q <= 3 else "3to6" if q <= 6 else "6to10" if q <= 9.9 else "none"
-
-
-# ---------- stats ----------
-def med(a):
-    a = [x for x in a if x is not None]
-    return round(st.median(a) * 100, 2) if a else None
-
-
-def win(a):
-    a = [x for x in a if x is not None]
-    return round(sum(x > 0 for x in a) / len(a) * 100, 1) if a else None
-
-
-def mwu_p(a, b):
-    """Two-sided Mann-Whitney U p-value (normal approximation)."""
-    if len(a) < 5 or len(b) < 5:
-        return None
-    allv = sorted([(v, 0) for v in a] + [(v, 1) for v in b])
-    ranks, i = [0.0] * len(allv), 0
-    while i < len(allv):
-        j = i
-        while j < len(allv) and allv[j][0] == allv[i][0]:
-            j += 1
-        for k in range(i, j):
-            ranks[k] = (i + j + 1) / 2
-        i = j
-    ra = sum(r for r, (v, g) in zip(ranks, allv) if g == 0)
-    n1, n2 = len(a), len(b)
-    U = ra - n1 * (n1 + 1) / 2
-    z = (U - n1 * n2 / 2) / math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12)
-    return round(math.erfc(abs(z) / math.sqrt(2)), 4)
-
-
-def events(punish, D, px):
-    idx = {d: i for i, d in enumerate(D)}
-    mret = {}
-    for i in range(1, len(D)):
-        rs = [v[1] / px[D[i - 1]][c][1] - 1 for c, v in px.get(D[i], {}).items()
-              if v[1] and px.get(D[i - 1], {}).get(c) and px[D[i - 1]][c][1]]
-        mret[D[i]] = sum(rs) / len(rs) if rs else 0
-    ev = []
-    for code, pub, reason, measure, period in punish:
-        t0 = idx.get(pub)
-        if t0 is None or t0 < 6:
-            continue
-        m = re.search(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$", period or "")
-        te = None
-        if m:
-            end = f"{int(m[4])+1911}{int(m[5]):02d}{int(m[6]):02d}"
-            if end <= D[-1]:
-                te = max(i for i, d in enumerate(D) if d <= end)
-        C = lambda k: close(px, D, k, code)
-        o1 = px.get(D[t0 + 1], {}).get(code, [None])[0] if t0 + 1 < len(D) else None
-        c0 = C(t0)
-        r = lambda a, b: (a / b - 1) if a and b else None
-        d1 = r(C(t0 + 1), c0)
-        ev.append({"pub": pub, "first": "第一次" in measure, "new": pub >= NEW_RULE,
-                   "pre5": r(c0, C(t0 - 5)), "o1": r(o1, c0), "d1": d1, "d3": r(C(t0 + 3), c0),
-                   "end": r(C(te), c0) if te else None, "a5": r(C(te + 5), c0) if te else None,
-                   "a10": r(C(te + 10), c0) if te else None,
-                   "x1": d1 - mret[D[t0 + 1]] if d1 is not None else None})
-    return ev
-
-
-def summarize(ev):
-    keys = ["pre5", "o1", "d1", "d3", "end", "a5", "a10"]
-    groups = {"all": lambda e: True, "first": lambda e: e["first"], "again": lambda e: not e["first"],
-              "old": lambda e: not e["new"], "new": lambda e: e["new"]}
-    out = {}
-    for g, f in groups.items():
-        sub = [e for e in ev if f(e)]
-        out[g] = {"n": len(sub), **{k: [med([e[k] for e in sub]), win([e[k] for e in sub])] for k in keys}}
-    o = [e["x1"] for e in ev if not e["new"] and e["x1"] is not None]
-    n = [e["x1"] for e in ev if e["new"] and e["x1"] is not None]
-    out["excess_d1"] = {"old": med(o), "new": med(n), "p": mwu_p(o, n), "nOld": len(o), "nNew": len(n)}
-    return out
-
-
-# ---------- trading calendar ----------
 HOL = set(load(os.path.join(RAW, "holidays.json"), []))
 
 
@@ -312,227 +64,569 @@ def next_trading(d):
 
 
 def trading_days_between(a, b):
-    """Count trading days from a to b, both included."""
-    n, d = 0, a
-    while d <= b:
-        n += 1
-        d = next_trading(d)
+    n = 0
+    while a <= b:
+        n, a = n + 1, next_trading(a)
     return n
 
 
-# ---------- main per market ----------
-def run_market(mkt):
-    notices, punish, names, px = load_market(mkt)
-    # only use days whose attention notices are out (prices come out hours earlier)
-    last_notice = max(roc(r[5]) for f in glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json")) for r in load(f, []))
-    D = sorted(d for d in px if px[d] and d <= last_notice)
-    cfg = CFG[mkt]
-    S = build(notices, punish, D)
-    mk = market_avg(px, D)
-    T = len(D) - 1
+# ---------- prices and ticks ----------
+def tr2(x):  # cut a % to 2 decimals, the way the exchange does
+    return np.trunc(x * 100 + np.where(x >= 0, 1e-7, -1e-7)) / 100
 
-    # A) replay: rules vs actual disposals
-    tp = fp = fn = 0
-    for s in S.values():
-        for t in range(30, len(D)):
-            pr, act = trig(s, t) is not None, t in s.pub
-            tp += pr and act
-            fp += pr and not act
-            fn += act and not pr
 
-    k6days = {(c, d) for c, d, ks, *_ in notices if 6 in ks}
-    # B) forecast backtest (no look-ahead)
-    bt, by_rule = {}, {}
-    n1 = h1 = n2 = h2 = rec = tot = 0
-    for c, s in S.items():
+TICKS = [(1, 1000), (5, 5000), (10, 10000), (50, 50000), (100, 100000), (500, 10**12)]  # (tick, below) in cents
+
+
+def tick(p):
+    return 0.01 if p < 10 else 0.05 if p < 50 else 0.1 if p < 100 else 0.5 if p < 500 else 1 if p < 1000 else 5
+
+
+def rt(p, up):
+    k = tick(p)
+    return round((math.floor(p / k + 1e-9) if up else math.ceil(p / k - 1e-9)) * k, 2)
+
+
+@lru_cache(maxsize=None)
+def grid(c0):
+    """All tradable prices from limit-down to limit-up."""
+    lu, ld = rt(c0 * 1.1, True), rt(c0 * 0.9, False)
+    x, hi, parts = round(ld * 100), round(lu * 100), []  # work in cents (exact ints)
+    while x <= hi:
+        step, top = next((s, b) for s, b in TICKS if x < b)
+        seq = np.arange(x, min(top - 1, hi) + 1, step)
+        parts.append(seq)
+        x = int(seq[-1]) + step
+    return np.concatenate(parts) / 100, lu, ld
+
+
+def price_range(c0, ok_fn):
+    """(up, dn): up = lowest passing close at/above the flat block, dn = highest passing close below it."""
+    if not c0 or math.isnan(c0):
+        return None, None
+    g, lu, ld = grid(c0)
+    ok = ok_fn(g)
+    k0 = int(np.argmin(np.abs(g - c0)))
+    if ok[k0]:
+        k = k0
+        while k > 0 and ok[k - 1]:
+            k -= 1
+        up, low = float(g[k]), k
+    else:
+        hi = np.flatnonzero(ok[k0:])
+        up, low = (float(g[k0 + hi[0]]) if len(hi) else None), k0
+    lo = np.flatnonzero(ok[:max(low, 0)])
+    return up, (float(g[lo[-1]]) if len(lo) else None)
+
+
+def rows(rs, n):
+    """List of rows -> float matrix with n columns (None or missing -> NaN)."""
+    rs = list(rs)
+    try:
+        a = np.array(rs, float)
+        if a.ndim == 2 and a.shape[1] == n:
+            return a
+    except ValueError:
+        pass
+    return np.array([(list(r) + [None] * n)[:n] for r in rs], float).reshape(len(rs), n)
+
+
+def seqsum(v):
+    """Sum left to right, same result as a Python loop."""
+    return float(np.cumsum(v)[-1]) if len(v) else 0.0
+
+
+# ---------- one market ----------
+class Market:
+    def __init__(self, mkt):
+        self.mkt, self.cfg = mkt, CFG[mkt]
+        notices, punish, names, last = [], {}, {}, ""
+        for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json"))):
+            for r in load(f, []):
+                last = max(last, roc(r[5]))  # latest notice day (any row)
+                if re.fullmatch(r"\d{4}", str(r[1])):
+                    notices.append((str(r[1]), roc(r[5]), kuan(r[4]), r[4]))
+                    names[str(r[1])] = re.sub(r"\(.*$", "", r[2]).strip()
+        j = (2, 1, 5, 7, 6, 3) if mkt == "twse" else (2, 1, 6, 7, 5, 3)
+        for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_punish", "*.json"))):
+            for r in load(f, []):
+                code = str(r[j[0]])
+                if re.fullmatch(r"\d{4}", code):
+                    punish[(code, roc(r[j[1]]))] = (code, roc(r[j[1]]), r[j[2]], r[j[3]], r[j[4]])
+                    names.setdefault(code, re.sub(r"\(.*$", "", r[j[5]]).strip())
+        self.notices, self.punish, self.names = notices, list(punish.values()), names
+        self.px = px = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"px2_{mkt}", "*.json"))}
+        self.D = D = sorted(d for d in px if px[d] and d <= last)  # days whose notices are out
+        self.idx = idx = {d: i for i, d in enumerate(D)}
+        L = self.L = len(D)
+        # stocks "S": anyone with a notice or disposal in range, in first-seen order
+        order = list(dict.fromkeys([c for c, d, *_ in notices if d in idx] + [c for c, p, *_ in self.punish if p in idx]))
+        codes = list(dict.fromkeys(order + [c for d in D for c in px[d]]))
+        self.row = row = {c: k for k, c in enumerate(codes)}
+        self.codes, self.S = codes, order
+        N = len(codes)
+        shares = load(os.path.join(RAW, f"{mkt}_shares.json"), {})
+        fb = np.array([shares.get(c) or nan for c in codes], float)
+        C, V = np.full((N, L + 1), nan), np.full((N, L + 1), nan)  # column L = tomorrow (empty)
+        SH = np.repeat(fb[:, None], L + 1, axis=1)
+        self.keys = []  # rows of each day in file order (for ordered sums)
+        for i, d in enumerate(D):
+            ks = [row[c] for c in px[d]]
+            self.keys.append(np.array(ks, int))
+            a = rows(px[d].values(), 4)  # [open, close, volume, shares]; None -> NaN
+            C[ks, i] = np.where(a[:, 1] == 0, nan, a[:, 1])
+            V[ks, i] = a[:, 2]
+            SH[ks, i] = np.where(np.isnan(a[:, 3]) | (a[:, 3] == 0), SH[ks, i], a[:, 3])
+        SH[SH == 0] = nan
+        self.C, self.V, self.SH = C, V, SH
+        pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
+        self.PE, self.PB = np.full((N, L + 1), nan), np.full((N, L + 1), nan)
+        self.HASPE = np.zeros((N, L + 1), bool)
+        self.pe_day = np.array([d in pe for d in D] + [False])
+        for i, d in enumerate(D):
+            it = [(row[c], v) for c, v in pe.get(d, {}).items() if c in row]
+            if it:
+                ks, a = [k for k, _ in it], rows([v for _, v in it], 2)
+                a[a == 0] = nan
+                self.PE[ks, i], self.PB[ks, i], self.HASPE[ks, i] = a[:, 0], a[:, 1], True
+        # notice / disposal flags
+        def flags(pick):
+            m = np.zeros((N, L), bool)
+            for c, d, ks, _ in notices:
+                if d in idx and pick(ks):
+                    m[row[c], idx[d]] = True
+            return m
+        self.K1, self.K18, self.K13 = flags(lambda ks: 1 in ks), flags(lambda ks: any(1 <= k <= 8 for k in ks)), flags(lambda ks: 13 in ks)
+        self.ACT = {k: flags(lambda ks, k=k: k in ks) for k in (2, 3, 4, 6)}
+        self.PUB = np.zeros((N, L), bool)
+        for c, p, *_ in self.punish:
+            if p in idx:
+                self.PUB[row[c], idx[p]] = True
+        ar = np.arange(L)
+        self.lastle = np.maximum.accumulate(np.where(self.PUB, ar, -1), axis=1)  # last disposal day <= t
+        self.cs1 = np.concatenate([np.zeros((N, 1), int), np.cumsum(self.K1, axis=1)], axis=1)
+        self.cs18 = np.concatenate([np.zeros((N, 1), int), np.cumsum(self.K18, axis=1)], axis=1)
+        # daily % (raw and cut to 2 decimals) and sums of the last 5 days
+        with np.errstate(all="ignore"):
+            RP = np.full((N, L + 1), nan)
+            RP[:, 1:L] = (C[:, 1:L] / C[:, :L - 1] - 1) * 100
+            TR = tr2(RP)
+            S5 = np.full((N, L + 1), nan)  # S5[:, t] = cut % of days t-4..t, added in that order
+            for t in range(5, L):
+                S5[:, t] = (((TR[:, t] + TR[:, t - 1]) + TR[:, t - 2]) + TR[:, t - 3]) + TR[:, t - 4]
+            self.RP, self.S5 = RP, S5
+            VZ = np.nan_to_num(V[:, :L])
+            self.cumV = np.concatenate([np.zeros((N, 1)), np.cumsum(VZ, axis=1)], axis=1)
+            self.cntV = np.concatenate([np.zeros((N, 1), int), np.cumsum(~np.isnan(V[:, :L]), axis=1)], axis=1)
+            # market averages per day
+            self.mk = np.zeros(L)     # 6-day raw % (clause 1)
+            self.mk6 = np.zeros(L)    # cut 5-day + today's raw % (clauses 2-4)
+            self.mmult, self.mturn = np.ones(L), np.zeros(L)
+            for i in range(L):
+                ks = self.keys[i]
+                if i >= 6:
+                    sm = ((((RP[ks, i] + RP[ks, i - 1]) + RP[ks, i - 2]) + RP[ks, i - 3]) + RP[ks, i - 4]) + RP[ks, i - 5]
+                    sm = sm[~np.isnan(sm)]
+                    self.mk[i] = seqsum(sm) / len(sm) if len(sm) else 0.0
+                if i >= 1:
+                    s6 = S5[ks, i - 1] + RP[ks, i]
+                    s6 = s6[~np.isnan(s6)]
+                    self.mk6[i] = seqsum(s6) / len(s6) if len(s6) else 0
+                v = V[ks, i]
+                vt = ks[~np.isnan(v) & (v != 0)]
+                v59 = self.vol59(vt, np.full(len(vt), i)) if i >= 59 else np.full(len(vt), nan)
+                g = ~np.isnan(v59) & (v59 != 0)
+                mult = V[vt[g], i] / ((v59[g] + V[vt[g], i]) / 60)
+                self.mmult[i] = seqsum(mult) / len(mult) if len(mult) else 1
+                sh = SH[vt, i]
+                turn = V[vt[~np.isnan(sh)], i] / sh[~np.isnan(sh)] * 100
+                self.mturn[i] = seqsum(turn) / len(turn) if len(turn) else 0
+
+    # ---- lookups (index L = tomorrow; out of range -> NaN / default) ----
+    def at(self, M, r, j):
+        if isinstance(j, (int, np.integer)):  # fast path: one day
+            return M[r, j] if 0 <= j < M.shape[1] else nan
+        j = np.asarray(j)
+        ok = (j >= 0) & (j < M.shape[1])
+        return np.where(ok, M[r, np.clip(j, 0, M.shape[1] - 1)], nan)
+
+    def day(self, a, j, default):
+        if isinstance(j, (int, np.integer)):
+            return a[j] if 0 <= j < self.L else default
+        j = np.asarray(j)
+        return np.where((j >= 0) & (j < self.L), a[np.clip(j, 0, self.L - 1)], default)
+
+    def vol59(self, r, i):
+        """Volume of the 59 days before day i (NaN unless all 59 days have data)."""
+        i = np.asarray(i)
+        lo, hi = i - 59, np.minimum(i, self.L)
+        lo_c = np.clip(lo, 0, None)
+        ok = (lo >= 0) & (hi - lo >= 59) & (self.cntV[r, hi] - self.cntV[r, lo_c] >= 59)
+        return np.where(ok, self.cumV[r, hi] - self.cumV[r, lo_c], nan)
+
+    def sh(self, r, i):  # issued shares on day i, else the day before
+        a = self.at(self.SH, r, i)
+        return np.where(np.isnan(a), self.at(self.SH, r, i - 1), a)
+
+    def s6(self, r, i, P):
+        prev = self.at(self.C, r, i - 1)
+        with np.errstate(all="ignore"):
+            return self.at(self.S5, r, i - 1) + tr2((P / prev - 1) * 100)
+
+    def big(self, r, i, P):
+        s = self.s6(r, i, P)
+        with np.errstate(invalid="ignore"):
+            return (np.abs(s) > self.cfg["k34"]) & (np.abs(s - self.day(self.mk6, i - 1, 0)) >= 20)
+
+    # ---- clauses: arrays of rows r, days i, closes P, volumes V -> bool ----
+    def k1(self, r, t, P):
+        """Clause 1 on day t+1 at close P (6-day move, price gap, market gap)."""
+        c = self.cfg
+        with np.errstate(all="ignore"):
+            S = self.at(self.S5, r, t) + tr2((P / self.at(self.C, r, t) - 1) * 100)
+            a = np.abs(S)
+            ok = (a > c["hi"]) | ((a > c["mid"]) & (np.abs(P - self.at(self.C, r, t - 4)) >= c["diff"]))
+            return (P >= 5) & ok & (np.abs(S - self.day(self.mk, t, 0)) >= 20)
+
+    def k2(self, r, i, P, V=None):
+        c = self.cfg
+        prev = self.at(self.C, r, i - 1)
+        with np.errstate(all="ignore"):
+            hit = np.zeros(np.broadcast(r, i, P).shape, bool)
+            for w, th in c["k2"]:
+                hit |= (P / self.at(self.C, r, i - w + 1) - 1) * 100 > th
+            lo = np.clip(np.asarray(i) - 29, 0, self.L)
+            k1 = self.cs1[r, np.clip(i, 0, self.L)] - self.cs1[r, lo] > 0  # clause 1 in the last 30 days
+            s = self.s6(r, i, P)
+            bad = k1 & ~((s > 25) & (s - self.day(self.mk6, i - 1, 0) >= 20))
+            return (P > prev) & (P >= 5) & hit & ~bad
+
+    def k3(self, r, i, P, V):
+        c = self.cfg
+        v59 = self.vol59(r, i)
+        with np.errstate(all="ignore"):
+            mult = V / ((v59 + V) / 60)
+            return (V > 0) & (v59 > 0) & self.big(r, i, P) & (mult >= c["k3m"]) & \
+                (mult - self.day(self.mmult, i - 1, 1) >= c["k3mkt"])
+
+    def k4(self, r, i, P, V):
+        c = self.cfg
+        sh = self.sh(r, i)
+        with np.errstate(all="ignore"):
+            t = V / sh * 100
+            return (V > 0) & (sh > 0) & self.big(r, i, P) & (t >= c["k4t"]) & (t - self.day(self.mturn, i - 1, 0) >= c["k4mkt"])
+
+    def k6(self, r, i, P, V):
+        """Clause 6 base part: high PE (or loss), high PB, enough turnover. Industry / big-buyer part not checked."""
+        c = self.cfg
+        c0 = self.at(self.C, r, i - 1)
+        has = self.at(self.HASPE, r, i - 1) == 1
+        with np.errstate(all="ignore"):
+            pe, pb = self.at(self.PE, r, i - 1) * P / c0, self.at(self.PB, r, i - 1) * P / c0
+            sh = self.sh(r, i)
+            return has & (c0 > 0) & ~np.isnan(pb) & (V > 0) & (np.isnan(pe) | (pe >= c["k6pe"])) & \
+                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (V >= c["k6lots"] * 1000)
+
+    def need_vol(self, k, r, i):
+        c, sh = self.cfg, float(self.at(self.SH, r, i - 1))
+        if k == 3:
+            v59 = float(self.vol59(r, i))
+            m = max(c["k3m"], float(self.day(self.mmult, i - 1, 1)) + c["k3mkt"])
+            return m * v59 / (60 - m) if v59 and not math.isnan(v59) and m < 60 else None
+        if math.isnan(sh):
+            return None
+        return max(c["k4t"], float(self.day(self.mturn, i - 1, 0)) + c["k4mkt"]) / 100 * sh if k == 4 else \
+            max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
+
+    # ---- rules: which rule fires, and how many more clause-1 days are needed ----
+    def cnt(self, cs, lo, hi):  # flags in days lo..hi (lo clipped at 0), per row
+        rows = np.arange(cs.shape[0])
+        lo = np.broadcast_to(np.clip(lo, 0, None), rows.shape)
+        return np.where(hi >= lo, cs[rows, min(max(hi, 0), self.L - 1) + 1] - cs[rows, np.minimum(lo, self.L)], 0)
+
+    def fires(self, t):
+        """Rule id (1-4, 0 = none) that announces a disposal on day t, for every row."""
+        last = self.lastle[:, t - 1] if t > 0 else np.full(len(self.codes), -1)
+        A = (t - 2 > last) & self.K1[:, t] & self.K1[:, t - 1] & self.K1[:, t - 2]
+        B = (t - 4 > last) & (self.cnt(self.cs18, t - 4, t) == 5)
+        h = self.K18[:, t] & (t > last)
+        Cc = h & (self.cnt(self.cs18, np.maximum(t - 9, last + 1), t) >= 6)
+        Dd = h & (self.cnt(self.cs18, np.maximum(t - 29, last + 1), t) >= 12)
+        return np.select([A, B, Cc, Dd], [1, 2, 3, 4], 0)
+
+    def need(self, t, most=2):
+        """As of day t: (n, rule) per row. n = 0 disposed today, 1..most = clause-1 days still needed, 9 = more."""
+        last = self.lastle[:, t]
+        n_out, rule = np.full(len(self.codes), 9), np.zeros(len(self.codes), int)
+        for n in range(most, 0, -1):  # smallest n wins: fill from the largest
+            def real(cs, a, size):  # real days a..t all flagged and after the last disposal
+                return np.ones(len(last), bool) if a > t else (a >= 0) & (a > last) & (self.cnt(cs, a, t) == size)
+            A = real(self.cs1, t + n - 2, t - (t + n - 2) + 1)
+            B = real(self.cs18, t + n - 4, t - (t + n - 4) + 1)
+            Cc = n + self.cnt(self.cs18, np.maximum(t + n - 9, last + 1), t) >= 6
+            Dd = n + self.cnt(self.cs18, np.maximum(t + n - 29, last + 1), t) >= 12
+            rr = np.select([A, B, Cc, Dd], [1, 2, 3, 4], 0)
+            n_out, rule = np.where(rr > 0, n, n_out), np.where(rr > 0, rr, rule)
+        return np.where(self.PUB[:, t], 0, n_out), np.where(self.PUB[:, t], 0, rule)
+
+    def k1_trigger(self, k, t):
+        """Clause-1 trigger prices for day t+1 (None if not enough price history)."""
+        if math.isnan(self.S5[k, t]):
+            return None
+        c0 = float(self.C[k, t])
+        up, dn = price_range(c0, lambda g: self.k1(k, t, g))
+        _, lu, ld = grid(c0)
+        req = min(99 if up is None else max((up / c0 - 1) * 100, 0), 99 if dn is None else max((1 - dn / c0) * 100, 0))
+        return {"close": c0, "up": up, "dn": dn, "req": round(req, 2), "lu": lu, "ld": ld}
+
+    def run_of(self, k, T):
+        last, run, i = self.lastle[k, T], 0, T
+        while i > last and self.K1[k, i]:
+            run, i = run + 1, i - 1
+        return run, int(self.cnt(self.cs18[k:k + 1], max(T - 9, last + 1), T)[0]), last
+
+    # ---------- everything for data.json ----------
+    def run(self):
+        D, L, row = self.D, self.L, self.row
+        T = L - 1
+        rows_S = np.array([row[c] for c in self.S], int)
+        # A) replay the rules on history
+        tp = fp = fn = 0
+        for t in range(30, L):
+            pr, act = self.fires(t)[rows_S] > 0, self.PUB[rows_S, t]
+            tp, fp, fn = tp + int((pr & act).sum()), fp + int((pr & ~act).sum()), fn + int((act & ~pr).sum())
+        # B) forecast backtest, no look-ahead
+        bt, by_rule = {}, {}
+        n1 = h1 = n2 = h2 = rec = tot = 0
         for t in range(30, T):
-            n, rule = need(s, t)
-            hit = (t + 1) in s.pub
-            if n == 1:
-                n1 += 1
-                h1 += hit
-                k = k1_trigger(px, D, t, c, cfg, mk.get(D[t], 0))
-                key = ("A_" + (bucket(k["req"]) if k else "na")) if rule == "連續3日第1款" else \
-                      ("B_6y" if (c, D[t]) in k6days else "B_no6")
-                # store as [hits, total]
-                bt.setdefault(key, [0, 0])
-                bt[key][0] += hit
-                bt[key][1] += 1
-                by_rule.setdefault(rule, [0, 0])
-                by_rule[rule][0] += hit
-                by_rule[rule][1] += 1
-            if n == 2 and t + 2 <= T:
-                n2 += 1
-                h2 += (t + 2) in s.pub
-            if hit:
-                tot += 1
-                rec += n == 1
-
-    # C) trigger price accuracy: condition at actual next close vs actual 第一款
-    k1set = {(c, d) for c, d, ks, *_ in notices if 1 in ks}
-    ttp = tfp = tfn = 0
-    for t in range(6, T):
-        d1 = D[t + 1]
-        for c, v in px[d1].items():
-            p = v[1]
-            s5 = s5_of(px, D, t, c)
-            if not p or s5 is None:
+            n, rule = self.need(t)
+            n, rule = n[rows_S], rule[rows_S]
+            hit = self.PUB[rows_S, t + 1]
+            for j in np.nonzero(n == 1)[0]:
+                k = rows_S[j]
+                if rule[j] == 1:
+                    kt = self.k1_trigger(k, t)
+                    q = kt["req"] if kt else None
+                    key = "A_" + ("na" if q is None else "flat" if q <= 0 else "le3" if q <= 3 else
+                                  "3to6" if q <= 6 else "6to10" if q <= 9.9 else "none")
+                else:
+                    key = "B_6y" if self.ACT[6][k, t] else "B_no6"
+                for dct, kk in ((bt, key), (by_rule, RULES[rule[j]])):
+                    dct.setdefault(kk, [0, 0])
+                    dct[kk][0] += int(hit[j])
+                    dct[kk][1] += 1
+            n1, h1 = n1 + int((n == 1).sum()), h1 + int((hit & (n == 1)).sum())
+            if t + 2 <= T:
+                m2 = n == 2
+                n2, h2 = n2 + int(m2.sum()), h2 + int((self.PUB[rows_S, t + 2] & m2).sum())
+            tot, rec = tot + int(hit.sum()), rec + int((hit & (n == 1)).sum())
+        # C) trigger price accuracy: clause-1 test at the real next close vs the real notice
+        ttp = tfp = tfn = 0
+        for t in range(6, T):
+            ks = self.keys[t + 1]
+            P = self.C[ks, t + 1]
+            g = ~np.isnan(P) & ~np.isnan(self.S5[ks, t])
+            ks, P = ks[g], P[g]
+            pr, act = self.k1(ks, t, P), self.K1[ks, t + 1]
+            ttp, tfp, tfn = ttp + int((pr & act).sum()), tfp + int((pr & ~act).sum()), tfn + int((act & ~pr).sum())
+        # D) clauses 2/3/4/6 checked on history
+        check, rep6 = {}, [0, 0]
+        for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 1), (6, self.k6, 1)):
+            a = b = f = 0
+            for i in range(start, T + 1):
+                ks = self.keys[i]
+                P, Vv = self.C[ks, i], self.V[ks, i]
+                g = ~np.isnan(P)
+                if k > 2:
+                    g &= ~np.isnan(Vv) & (Vv != 0)
+                if k == 3:
+                    g &= ~np.isnan(self.vol59(ks, np.full(len(ks), i)))
+                if k in (4, 6):
+                    g &= ~np.isnan(self.sh(ks, i))
+                if k == 6 and not self.pe_day[i - 1]:
+                    continue
+                ks, P, Vv = ks[g], P[g], Vv[g]
+                pr, ac = fn_(ks, i, P, Vv), self.ACT[k][ks, i]
+                a, b, f = a + int((pr & ac).sum()), b + int((pr & ~ac).sum()), f + int((ac & ~pr).sum())
+                if k == 6:
+                    y = pr & self.ACT[6][ks, i - 1]
+                    rep6 = [rep6[0] + int((y & ac).sum()), rep6[1] + int(y.sum())]
+            check[k] = [a, b, f]
+        check["rep6"] = rep6
+        # E) today's lists
+        kt, why = {}, {}
+        for code, d, ks, text in self.notices:
+            if d == D[T]:
+                kt.setdefault(code, set()).update(ks)
+                why.setdefault(code, []).extend(split_reasons(text))
+        nT, rT = self.need(T)
+        n3, _ = self.need(T, most=3)
+        now = []
+        for c in self.S:
+            k = row[c]
+            n, rule = int(nT[k]), RULES[rT[k]]
+            if n not in (1, 2):
                 continue
-            pred = k1_hit(p, s5, close(px, D, t, c), close(px, D, t - 4, c), cfg, mk.get(D[t], 0))
-            act = (c, d1) in k1set
-            ttp += pred and act
-            tfp += pred and not act
-            tfn += act and not pred
+            run, c10, last = self.run_of(k, T)
+            w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
+            d7 = bool(self.K13[k, max(last + 1, T + n - w + 1):T + 1].any())  # day-trade notice -> 7-day disposal
+            t1 = self.k1_trigger(k, T)
+            x = {"code": c, "name": self.names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7,
+                 "kt": sorted(kt.get(c, [])), "why": why.get(c, [])}
+            x.update({**{q: t1[q] for q in ("close", "up", "dn", "req", "lu", "ld")}, "lt5": t1["close"] < 5}
+                     if t1 else {"close": None if math.isnan(self.C[k, T]) else float(self.C[k, T])})
+            # other clauses for the next day
+            x["k"] = {"2": {"up": price_range(float(self.C[k, T]), lambda g: self.k2(k, T + 1, g))[0]}}
+            for q, fn_ in ((3, self.k3), (4, self.k4), (6, self.k6)):
+                v = self.need_vol(q, k, T + 1)
+                if v:
+                    up, dn = price_range(float(self.C[k, T]), lambda g: fn_(k, T + 1, g, v))
+                    x["k"][str(q)] = {"up": up, "dn": dn, "lots": round(v / 1000)}
+            x["k"]["6y"] = bool(self.ACT[6][k, T])
+            now.append(x)
+        # F) disposals still running
+        cur, nxt = [], next_trading(D[T])
+        for code, pub, reason, measure, period in self.punish:
+            m = PERIOD.search(period or "")
+            if m and ymd(*m.groups()[3:]) >= nxt:
+                end = ymd(*m.groups()[3:])
+                cur.append({"code": code, "name": self.names.get(code, ""), "pub": pub, "reason": reason, "end": end,
+                            "left": trading_days_between(nxt, end), "measure": measure,
+                            "period": f"{int(m[2])}/{int(m[3])}～{int(m[5])}/{int(m[6])}"})
+        cur.sort(key=lambda x: x["pub"], reverse=True)
+        for x in now:
+            x["inDisp"] = x["code"] in {y["code"] for y in cur}
+        # G) every stock for the watch list: [name, n, c10, run, clauses today, clause-1 up price]
+        allnames = load(os.path.join(RAW, f"names_{self.mkt}.json"), {})
+        inS = set(self.S)
+        watch = {}
+        for c in set(self.px[D[T]]) | inS:
+            nm = allnames.get(c) or self.names.get(c, "")
+            if c not in inS:
+                watch[c] = [nm, 3, 0, 0, [], None]
+                continue
+            k = row[c]
+            run, c10, _ = self.run_of(k, T)
+            t1 = self.k1_trigger(k, T) if n3[k] <= 3 else None
+            watch[c] = [nm, int(n3[k]), c10, run, sorted(kt.get(c, [])), t1["up"] if t1 else None]
+        return {"date": D[T], "days": L, "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
+                "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
+                "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": self.stats(),
+                "btFrom": D[30] if L > 30 else None, "watch": watch, "next": nxt, "mkt": round(float(self.mk[T]), 2)}
 
-    # D) today's lists
-    kt, why = {}, {}  # 款 numbers and official reason text on the last day
-    for code, d, ks, text in notices:
-        if d == D[T]:
-            kt.setdefault(code, set()).update(ks)
-            why.setdefault(code, []).extend(split_reasons(text))
-    now = []
-    for c, s in S.items():
-        n, rule = need(s, T)
-        if n not in (1, 2):
-            continue
-        last = max([p for p in s.pub if p <= T], default=-1)
-        run = 0
-        i = T
-        while i > last and i in s.k1:
-            run += 1
-            i -= 1
-        c10 = sum(1 for j in range(10) if T - j > last and (T - j) in s.k18)
-        # day-trade notice (第十三款) inside the counted window -> 7-day disposal
-        w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
-        d7 = any(i in s.k13 for i in range(max(last + 1, T + n - w + 1), T + 1))
-        k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0))
-        now.append({"code": c, "name": names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7, "kt": sorted(kt.get(c, [])), "why": why.get(c, []),
-                    **({"close": k["close"], "up": k["up"], "dn": k["dn"], "req": k["req"], "lu": k["lu"], "ld": k["ld"],
-                        "lt5": k["close"] < 5} if k else {"close": close(px, D, T, c)})})
+    # ---------- price moves around disposals ----------
+    def stats(self):
+        D, idx, C, px = self.D, self.idx, self.C, self.px
+        mret = {}
+        for i in range(1, self.L):  # market average daily return, stocks in file order
+            ks = self.keys[i]
+            rs = C[ks, i] / C[ks, i - 1] - 1
+            rs = rs[~np.isnan(rs)]
+            mret[D[i]] = seqsum(rs) / len(rs) if len(rs) else 0
+        def cl(k, i):
+            return float(C[k, i]) if 0 <= i < self.L and not math.isnan(C[k, i]) else None
+        r = lambda a, b: (a / b - 1) if a and b else None
+        ev = []
+        for code, pub, reason, measure, period in self.punish:
+            t0 = idx.get(pub)
+            if t0 is None or t0 < 6:
+                continue
+            k, m, te = self.row[code], PERIOD.search(period or ""), None
+            if m and ymd(*m.groups()[3:]) <= D[-1]:
+                te = bisect_right(D, ymd(*m.groups()[3:])) - 1
+            o1 = px.get(D[t0 + 1], {}).get(code, [None])[0] if t0 + 1 < self.L else None
+            c0, d1 = cl(k, t0), r(cl(k, t0 + 1), cl(k, t0))
+            ev.append({"first": "第一次" in measure, "new": pub >= NEW_RULE, "pre5": r(c0, cl(k, t0 - 5)),
+                       "o1": r(o1, c0), "d1": d1, "d3": r(cl(k, t0 + 3), c0),
+                       "end": r(cl(k, te), c0) if te else None, "a5": r(cl(k, te + 5), c0) if te else None,
+                       "a10": r(cl(k, te + 10), c0) if te else None,
+                       "x1": d1 - mret[D[t0 + 1]] if d1 is not None else None})
+        med = lambda a: round(st.median(a) * 100, 2) if a else None
+        win = lambda a: round(sum(x > 0 for x in a) / len(a) * 100, 1) if a else None
+        out = {}
+        for g, f in {"all": lambda e: True, "first": lambda e: e["first"], "again": lambda e: not e["first"],
+                     "old": lambda e: not e["new"], "new": lambda e: e["new"]}.items():
+            sub = [e for e in ev if f(e)]
+            out[g] = {"n": len(sub)}
+            for q in ("pre5", "o1", "d1", "d3", "end", "a5", "a10"):
+                vals = [e[q] for e in sub if e[q] is not None]
+                out[g][q] = [med(vals), win(vals)]
+        o = [e["x1"] for e in ev if not e["new"] and e["x1"] is not None]
+        n = [e["x1"] for e in ev if e["new"] and e["x1"] is not None]
+        out["excess_d1"] = {"old": med(o), "new": med(n), "p": mwu_p(o, n), "nOld": len(o), "nNew": len(n)}
+        return out
 
-    # G) status of every stock for the watch list: [name, n, c10, run, kt, k1 up price]
-    allnames = load(os.path.join(RAW, f"names_{mkt}.json"), {})
-    watch = {}
-    for c in set(px[D[T]]) | set(S):
-        s = S.get(c)
-        if s is None:
-            watch[c] = [allnames.get(c) or names.get(c, ""), 3, 0, 0, [], None]
-            continue
-        n, _ = need(s, T, most=3)
-        last = max([p for p in s.pub if p <= T], default=-1)
-        run = 0
-        i = T
-        while i > last and i in s.k1:
-            run += 1
-            i -= 1
-        c10 = sum(1 for j in range(10) if T - j > last and (T - j) in s.k18)
-        k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0)) if n <= 3 else None
-        watch[c] = [allnames.get(c) or names.get(c, ""), n, c10, run, sorted(kt.get(c, [])), k["up"] if k else None]
-
-    # E) currently in disposal
-    cur = []
-    nxt = next_trading(D[T])
-    for code, pub, reason, measure, period in punish:
-        m = re.search(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$", period or "")
-        end = f"{int(m[4])+1911}{int(m[5]):02d}{int(m[6]):02d}" if m else ""
-        if m and end >= nxt:
-            cur.append({"code": code, "name": names.get(code, ""), "pub": pub, "reason": reason, "end": end,
-                        "left": trading_days_between(nxt, end),
-                        "measure": measure, "period": f"{int(m[2])}/{int(m[3])}～{int(m[5])}/{int(m[6])}"})
-    cur.sort(key=lambda x: x["pub"], reverse=True)
-    incur = {x["code"] for x in cur}
-    for x in now:
-        x["inDisp"] = x["code"] in incur
-
-    # F) clauses 2/3/4: validate on history and get tomorrow's conditions
-    import clauses
-    pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
-    cx = clauses.Ctx(mkt, px, D, notices, punish, shares=load(os.path.join(RAW, f"{mkt}_shares.json"), {}), pe=pe)
-    acts = {k: {(c, d) for c, d, ks, *_ in notices if k in ks} for k in (2, 3, 4, 6)}
-    check = {}
-    rep6 = [0, 0]  # hit clause 6 yesterday and base part ok today -> hit again?
-    for k, chk in ((2, cx.k2), (3, cx.k3), (4, cx.k4), (6, cx.k6)):
-        a = b = f = 0
-        start = {2: 90, 3: 60, 4: 1, 6: 1}[k]
-        for i in range(start, T + 1):
-            for c, r in px[D[i]].items():
-                if not r[1] or (k > 2 and (len(r) < 3 or not r[2])):
-                    continue
-                # skip days where the data needed for this clause is missing
-                if k == 3 and cx.vol59(i, c) is None:
-                    continue
-                if k in (4, 6) and not (cx.sh(i, c) or cx.sh(i - 1, c)):
-                    continue
-                if k == 6 and D[i - 1] not in pe:
-                    continue
-                pr, ac = chk(i, c, r[1], r[2] if len(r) > 2 else None), (c, D[i]) in acts[k]
-                a += pr and ac
-                b += pr and not ac
-                f += ac and not pr
-                if k == 6 and pr and (c, D[i - 1]) in acts[6]:
-                    rep6[1] += 1
-                    rep6[0] += ac
-        check[k] = [a, b, f]
-    check["rep6"] = rep6
-    for x in now:
-        c, i = x["code"], T + 1
-        x["k"] = {}
-        up, dn = cx.price_range(i, c, cx.k2)
-        x["k"]["2"] = {"up": up}
-        for k, chk, nf in ((3, cx.k3, cx.need3), (4, cx.k4, cx.need4), (6, cx.k6, cx.need6)):
-            V = nf(i, c)
-            if V:
-                up, dn = cx.price_range(i, c, chk, V)
-                x["k"][str(k)] = {"up": up, "dn": dn, "lots": round(V / 1000)}
-        x["k"]["6y"] = (c, D[T]) in acts[6]  # hit clause 6 today already
-
-    return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
-            "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
-            "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": summarize(events(punish, D, px)),
-            "btFrom": D[30] if len(D) > 30 else None, "watch": watch, "next": next_trading(D[T]), "mkt": round(mk.get(D[T], 0), 2)}
+    def series(self, days=60):
+        """Last 60 closes of every stock + notice days + disposal periods, for the small chart."""
+        D = self.D[-days:]
+        i0 = self.L - len(D)
+        closes = {c: [self.px[d].get(c, [None, None])[1] for d in D] for c in self.px[D[-1]]}
+        marks = {}
+        for c, d, ks, _ in self.notices:
+            if d in self.idx and self.idx[d] >= i0 and c in closes:
+                m, j = marks.setdefault(c, {}), self.idx[d] - i0
+                m[j] = 1 if 1 in ks or m.get(j) == 1 else 2
+        disp = {}
+        for c, pub, reason, measure, period in self.punish:
+            m = PERIOD.search(period or "")
+            if not m or c not in closes:
+                continue
+            a, b = ymd(*m.groups()[:3]), ymd(*m.groups()[3:])
+            if b < D[0] or a > D[-1]:
+                continue
+            si, ei = bisect_left(D, a), bisect_right(D, b) - 1
+            if si <= ei:
+                disp.setdefault(c, []).append([si, ei])
+        return {"dates": D, "c": closes, "n": {c: [[i, t] for i, t in sorted(m.items())] for c, m in marks.items()}, "d": disp}
 
 
-def forward_track(out):
-    """Save today's 差1 list; score earlier saved forecasts against what actually happened."""
+def mwu_p(a, b):
+    """Two-sided Mann-Whitney U p-value (normal approximation)."""
+    if len(a) < 5 or len(b) < 5:
+        return None
+    allv = sorted([(v, 0) for v in a] + [(v, 1) for v in b])
+    ranks, i = [0.0] * len(allv), 0
+    while i < len(allv):
+        j = i
+        while j < len(allv) and allv[j][0] == allv[i][0]:
+            j += 1
+        ranks[i:j] = [(i + j + 1) / 2] * (j - i)
+        i = j
+    n1, n2 = len(a), len(b)
+    U = sum(r for r, (v, g) in zip(ranks, allv) if g == 0) - n1 * (n1 + 1) / 2
+    z = (U - n1 * n2 / 2) / math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12)
+    return round(math.erfc(abs(z) / math.sqrt(2)), 4)
+
+
+def forward_track(out, res):
+    """Save today's 1-more list; score earlier saved lists against what really happened next day."""
     fdir = os.path.join(ROOT, "data", "forecast")
     os.makedirs(fdir, exist_ok=True)
-    date = out["twse"]["date"]
-    today = {m: sorted(x["code"] for x in out[m]["now"] if x["n"] == 1) for m in ("twse", "tpex")}
-    with open(os.path.join(fdir, date + ".json"), "w", encoding="utf-8") as f:
-        json.dump(today, f, ensure_ascii=False)
-    # actual disposals by announcement date
+    with open(os.path.join(fdir, out["twse"]["date"] + ".json"), "w", encoding="utf-8") as f:
+        json.dump({m: sorted(x["code"] for x in out[m]["now"] if x["n"] == 1) for m in res}, f, ensure_ascii=False)
     actual = {}
-    for m in ("twse", "tpex"):
-        _, punish, _, _ = load_market(m)
-        for code, pub, *_ in punish:
+    for m in res.values():
+        for code, pub in m["punish"]:
             actual.setdefault(pub, set()).add(code)
-    days = sorted({os.path.basename(f)[:8] for sub in ("px_twse", "px2_twse") for f in glob.glob(os.path.join(RAW, sub, "*.json"))})
+    days = res["twse"]["days"]
     rows = []
     for f in sorted(glob.glob(os.path.join(fdir, "*.json"))):
         d = os.path.basename(f)[:8]
-        if d not in days or days.index(d) + 1 >= len(days):
-            continue
-        nd = days[days.index(d) + 1]
-        fc = load(f)
-        codes = fc["twse"] + fc["tpex"]
-        hit = [c for c in codes if c in actual.get(nd, set())]
-        missed = sorted(actual.get(nd, set()) - set(codes))
-        rows.append({"date": d, "next": nd, "n": len(codes), "hit": len(hit), "missed": missed})
+        if d in days and days.index(d) + 1 < len(days):
+            nd, fc = days[days.index(d) + 1], load(f)
+            codes = fc["twse"] + fc["tpex"]
+            rows.append({"date": d, "next": nd, "n": len(codes), "hit": sum(c in actual.get(nd, set()) for c in codes),
+                         "missed": sorted(actual.get(nd, set()) - set(codes))})
     return rows
 
 
 def official_check(out):
-    oc = load(os.path.join(RAW, "official_candidates.json"), {})
-    res = {}
+    oc, res = load(os.path.join(RAW, "official_candidates.json"), {}), {}
     for m in ("twse", "tpex"):
-        title = oc.get(m + "_title") or ""
-        mm = re.search(r"(\d+)年(\d+)月(\d+)日", title)
-        odate = f"{int(mm[1])+1911}{int(mm[2]):02d}{int(mm[3]):02d}" if mm else None
-        if not odate:
-            # TPEx title has no date: use the latest date written in the rows
-            ds = [f"{int(a)+1911}{int(b):02d}{int(c):02d}" for r in oc.get(m, [])
-                  for a, b, c in re.findall(r"(\d+)年(\d+)月(\d+)日", str(r[-1]))]
-            odate = max(ds) if ds else None
+        mm = re.search(r"(\d+)年(\d+)月(\d+)日", oc.get(m + "_title") or "")
+        # TPEx title has no date: use the latest date written in the rows
+        ds = [ymd(*mm.groups())] if mm else [ymd(*x) for r in oc.get(m, []) for x in re.findall(r"(\d+)年(\d+)月(\d+)日", str(r[-1]))]
+        odate = max(ds) if ds else None
         off = sorted({r[0] for r in oc.get(m, []) if re.fullmatch(r"\d{4}", str(r[0]))})
         mine = sorted(x["code"] for x in out[m]["now"] if x["n"] == 1)
         res[m] = {"officialDate": odate, "official": off, "mine": mine, "same": off == mine,
@@ -540,49 +634,27 @@ def official_check(out):
     return res
 
 
-def series(mkt, days=60):
-    """Last `days` closes of every stock, with attention-notice days and disposal periods,
-    for the small chart on the page. Written to docs/series.json (loaded only when needed)."""
-    notices, punish, names, px = load_market(mkt)
-    last_notice = max(roc(r[5]) for f in glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json")) for r in load(f, []))
-    D = sorted(d for d in px if px[d] and d <= last_notice)[-days:]
-    idx = {d: i for i, d in enumerate(D)}
-    closes = {}
-    for c in px[D[-1]]:
-        closes[c] = [px[d].get(c, [None, None])[1] for d in D]
-    marks = {}  # code -> {day index: 1 (clause 1) or 2 (other clause)}
-    for c, d, ks, *_ in notices:
-        if d in idx and c in closes:
-            m = marks.setdefault(c, {})
-            m[idx[d]] = 1 if 1 in ks or m.get(idx[d]) == 1 else 2
-    disp = {}  # code -> [[start index, end index], ...]
-    for c, pub, reason, measure, period in punish:
-        mm = re.search(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$", period or "")
-        if not mm or c not in closes:
-            continue
-        a = f"{int(mm[1])+1911}{int(mm[2]):02d}{int(mm[3]):02d}"
-        b = f"{int(mm[4])+1911}{int(mm[5]):02d}{int(mm[6]):02d}"
-        if b < D[0] or a > D[-1]:
-            continue
-        si = next((i for i, d in enumerate(D) if d >= a), len(D))
-        ei = max((i for i, d in enumerate(D) if d <= b), default=-1)
-        if si <= ei:
-            disp.setdefault(c, []).append([si, ei])
-    return {"dates": D, "c": closes, "n": {c: [[i, t] for i, t in sorted(m.items())] for c, m in marks.items()},
-            "d": disp}
+def build(m):
+    """Everything for one market."""
+    M = Market(m)
+    return {"out": M.run(), "series": M.series(), "punish": [(c, p) for c, p, *_ in M.punish], "days": sorted(M.px)}
 
 
 def main():
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+    # the two markets are independent: run them side by side ("spawn" = clean new processes, no fork issues)
+    with ProcessPoolExecutor(2, mp_context=mp.get_context("spawn")) as ex:
+        res = dict(zip(("twse", "tpex"), ex.map(build, ("twse", "tpex"))))
     out = {"generated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
-           "twse": run_market("twse"), "tpex": run_market("tpex")}
+           **{m: res[m]["out"] for m in res}}
     out["official"] = official_check(out)
-    out["forward"] = forward_track(out)
+    out["forward"] = forward_track(out, res)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
-    with open(os.path.join(ROOT, "docs", "data.json"), "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    with open(os.path.join(ROOT, "docs", "series.json"), "w", encoding="utf-8") as f:
-        json.dump({"twse": series("twse"), "tpex": series("tpex")}, f, ensure_ascii=False, separators=(",", ":"))
-    for m in ("twse", "tpex"):
+    for name, obj in (("data.json", out), ("series.json", {m: res[m]["series"] for m in res})):
+        with open(os.path.join(ROOT, "docs", name), "wb") as f:
+            f.write(orjson.dumps(obj, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY))  # big files: fast writer
+    for m in res:
         o = out[m]
         print(m, o["date"], "replay", o["replay"], "hit1", o["hit1"], "trigger", o["trigger"],
               "now1", [x["code"] for x in o["now"] if x["n"] == 1])

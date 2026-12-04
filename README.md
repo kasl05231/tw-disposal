@@ -10,8 +10,7 @@
 | 檔案 | 做什麼 |
 |---|---|
 | `scripts/fetch.py` | 下載原始資料到 `data/raw`（注意、處置、行情、成交量、本益比、休市日、官方候選名單），有快取，只抓新的 |
-| `scripts/engine.py` | 處置規則重播、第一款觸發價、回測命中率、處置前後股價、自選股狀態，輸出 `docs/data.json` |
-| `scripts/clauses.py` | 第二、三、四、六款的判斷與觸發價 |
+| `scripts/engine.py` | 處置規則重播、第一～六款判斷與觸發價、回測命中率、處置前後股價、自選股狀態，輸出 `docs/data.json`、`docs/series.json`（用 numpy 矩陣算，約 1 秒） |
 | `scripts/selftest.py` | 每天自我檢查，有問題時 GitHub Actions 會失敗並寄信 |
 | `.github/workflows/update.yml` | 週一到週五 20:17、21:47（台北）自動執行 |
 | `docs/index.html` | 網頁，讀 `docs/data.json` |
