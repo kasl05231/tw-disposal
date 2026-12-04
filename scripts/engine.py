@@ -13,14 +13,18 @@ RAW = os.path.join(ROOT, "data", "raw")
 NEW_RULE = "20260810"  # disposal period was shortened from this day
 # thresholds from the official rules, checked against past notices
 CFG = {
-    "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5, k3mkt=4,
-                 k4t=10, k4mkt=5, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w=True),
-    "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5, k3mkt=4,
-                 k4t=5, k4mkt=3, k6pe=65, k6pb=4, k6t=5, k6lots=0, k6x=1.4, k6w=False)}
+    "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5,
+                 k4t=10, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w=True, exr=10, priv=True),
+    "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5,
+                 k4t=5, k6pe=65, k6pb=4, k6t=5, k6lots=0, k6x=1.4, k6w=False, exr=4, priv=False)}
 # clause 6 also needs PB >= k6x times the industry PB.
 # TWSE: 4x the market-value-weighted industry PB (matches every past notice).
 # TPEx: the rule is 2x, but their industry PB can't be rebuilt exactly; 1.4x our simple
 # industry mean keeps 98% of real notices and removes about half of the false alarms.
+# exr: column of the ex-rights table to measure moves from (best fit to past notices).
+# priv: leave private-placement shares out of turnover (fits TWSE; TPEx's share count already does).
+# Clauses 3/4: comparing with the market's volume / turnover didn't match past notices
+# (it dropped real ones), so only the stock's own numbers are checked.
 CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
       "十一": 11, "十二": 12, "十三": 13, "十四": 14}
 RULES = [None, "連續3日第1款", "連續5日", "10日內6次", "30日內12次"]
@@ -39,6 +43,20 @@ def load(path, default=None):
 def roc(s):  # "115/12/04" or "*115.12.04" -> "20261204"
     y, m, d = re.split(r"[./]", re.sub(r"^[^0-9]+", "", s.strip()))[:3]
     return f"{int(y)+1911}{int(m):02d}{int(d):02d}"
+
+
+
+
+def any_date(s):  # "115年03月17日", "115/08/03" or "1150825" -> "20260317"
+    p = re.findall(r"\d+", str(s))
+    return ymd(*p[:3]) if len(p) >= 3 else ymd(p[0][:-4], p[0][-4:-2], p[0][-2:]) if p else ""
+
+
+def num(s):
+    try:
+        return float(str(s).replace(",", ""))
+    except ValueError:
+        return None
 
 
 def ymd(y, m, d):
@@ -182,7 +200,30 @@ class Market:
             C[ks, i] = np.where(a[:, 1] == 0, nan, a[:, 1])
             V[ks, i] = a[:, 2]
             SH[ks, i] = np.where(np.isnan(a[:, 3]) | (a[:, 3] == 0), SH[ks, i], a[:, 3])
-        SH[SH == 0] = nan
+        # private placement shares don't trade: turnover leaves them out
+        priv = (load(os.path.join(RAW, "private.json"), {}) or {}).get(mkt, {}) if cfg["priv"] else {}
+        SH -= np.array([priv.get(c) or 0 for c in codes], float)[:, None]
+        SH[SH <= 0] = nan
+        # PREV = price that today's move is measured from: the reference price on
+        # ex-dividend / ex-rights days, else yesterday's close. Column L (tomorrow) = today's close.
+        PREV = np.full((N, L + 1), nan)
+        PREV[:, 1:] = C[:, :L]
+        for kind, col in (("exr", cfg["exr"]), ("cut", 4)):  # ex-dividend/rights, capital reduction
+            for f in glob.glob(os.path.join(RAW, f"{mkt}_{kind}", "*.json")):
+                for r in load(f, []):
+                    d, c, v = any_date(r[0]), str(r[1]).strip(), num(r[col])
+                    if d in idx and c in row and v:
+                        PREV[row[c], idx[d]] = v
+        with np.errstate(all="ignore"):
+            # CF: running product of (last close / reference); turns raw price ratios into adjusted ones.
+            # "Last close" is carried over halted days, so capital reductions are caught too.
+            last = C[:, :L].copy()
+            for i in range(1, L):
+                last[:, i] = np.where(np.isnan(last[:, i]), last[:, i - 1], last[:, i])
+            last = np.c_[np.full(N, nan), last[:, :L - 1]]
+            self.CF = np.cumprod(np.where(np.isnan(PREV[:, :L]) | np.isnan(last), 1.0, last / PREV[:, :L]), axis=1)
+        self.CF = np.c_[self.CF, self.CF[:, -1:]]
+        self.PREV = PREV
         self.C, self.V, self.SH = C, V, SH
         pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
         self.PE, self.PB = np.full((N, L + 1), nan), np.full((N, L + 1), nan)
@@ -205,20 +246,22 @@ class Market:
                 ok = (G >= 0) & (pb > 0)
                 if cfg["k6w"]:  # total market value / total book value
                     ok &= mv > 0
-                    num, den = (np.bincount(G[ok], w, len(gid)) for w in (mv[ok], mv[ok] / pb[ok]))
+                    top, den = (np.bincount(G[ok], w, len(gid)) for w in (mv[ok], mv[ok] / pb[ok]))
                 else:  # simple mean
-                    num, den = np.bincount(G[ok], pb[ok], len(gid)), np.bincount(G[ok], None, len(gid))
-                v = np.where(den > 0, num / np.where(den > 0, den, 1), nan)
+                    top, den = np.bincount(G[ok], pb[ok], len(gid)), np.bincount(G[ok], None, len(gid))
+                v = np.where(den > 0, top / np.where(den > 0, den, 1), nan)
                 self.IPB[G >= 0, i] = v[G[G >= 0]]
         # notice / disposal flags
-        def flags(pick):
+        def flags(pick, txt=lambda t: True):
             m = np.zeros((N, L), bool)
-            for c, d, ks, _ in notices:
-                if d in idx and pick(ks):
+            for c, d, ks, t in notices:
+                if d in idx and pick(ks) and txt(t):
                     m[row[c], idx[d]] = True
             return m
         self.K1, self.K18, self.K13 = flags(lambda ks: 1 in ks), flags(lambda ks: any(1 <= k <= 8 for k in ks)), flags(lambda ks: 13 in ks)
         self.ACT = {k: flags(lambda ks, k=k: k in ks) for k in (2, 3, 4, 6)}
+        # clause 6 notices we can check: TWSE ones that name the industry PB (the big-trader path can't be seen)
+        self.ACT6PB = self.ACT[6] if mkt == "tpex" else flags(lambda ks: 6 in ks, lambda t: "股價淨值比較該類股" in t)
         self.PUB = np.zeros((N, L), bool)
         for c, p, *_ in self.punish:
             if p in idx:
@@ -230,7 +273,7 @@ class Market:
         # daily % (raw and cut to 2 decimals) and sums of the last 5 days
         with np.errstate(all="ignore"):
             RP = np.full((N, L + 1), nan)
-            RP[:, 1:L] = (C[:, 1:L] / C[:, :L - 1] - 1) * 100
+            RP[:, 1:L] = (C[:, 1:L] / PREV[:, 1:L] - 1) * 100
             TR = tr2(RP)
             S5 = np.full((N, L + 1), nan)  # S5[:, t] = cut % of days t-4..t, added in that order
             for t in range(5, L):
@@ -242,7 +285,6 @@ class Market:
             # market averages per day
             self.mk = np.zeros(L)     # 6-day raw % (clause 1)
             self.mk6 = np.zeros(L)    # cut 5-day + today's raw % (clauses 2-4)
-            self.mmult, self.mturn = np.ones(L), np.zeros(L)
             for i in range(L):
                 ks = self.keys[i]
                 if i >= 6:
@@ -253,15 +295,6 @@ class Market:
                     s6 = S5[ks, i - 1] + RP[ks, i]
                     s6 = s6[~np.isnan(s6)]
                     self.mk6[i] = seqsum(s6) / len(s6) if len(s6) else 0
-                v = V[ks, i]
-                vt = ks[~np.isnan(v) & (v != 0)]
-                v59 = self.vol59(vt, np.full(len(vt), i)) if i >= 59 else np.full(len(vt), nan)
-                g = ~np.isnan(v59) & (v59 != 0)
-                mult = V[vt[g], i] / ((v59[g] + V[vt[g], i]) / 60)
-                self.mmult[i] = seqsum(mult) / len(mult) if len(mult) else 1
-                sh = SH[vt, i]
-                turn = V[vt[~np.isnan(sh)], i] / sh[~np.isnan(sh)] * 100
-                self.mturn[i] = seqsum(turn) / len(turn) if len(turn) else 0
 
     # ---- lookups (index L = tomorrow; out of range -> NaN / default) ----
     def at(self, M, r, j):
@@ -290,7 +323,7 @@ class Market:
         return np.where(np.isnan(a), self.at(self.SH, r, i - 1), a)
 
     def s6(self, r, i, P):
-        prev = self.at(self.C, r, i - 1)
+        prev = self.at(self.PREV, r, i)
         with np.errstate(all="ignore"):
             return self.at(self.S5, r, i - 1) + tr2((P / prev - 1) * 100)
 
@@ -304,18 +337,18 @@ class Market:
         """Clause 1 on day t+1 at close P (6-day move, price gap, market gap)."""
         c = self.cfg
         with np.errstate(all="ignore"):
-            S = self.at(self.S5, r, t) + tr2((P / self.at(self.C, r, t) - 1) * 100)
+            S = self.at(self.S5, r, t) + tr2((P / self.at(self.PREV, r, t + 1) - 1) * 100)
             a = np.abs(S)
             ok = (a > c["hi"]) | ((a > c["mid"]) & (np.abs(P - self.at(self.C, r, t - 4)) >= c["diff"]))
             return (P >= 5) & ok & (np.abs(S - self.day(self.mk, t, 0)) >= 20)
 
     def k2(self, r, i, P, V=None):
         c = self.cfg
-        prev = self.at(self.C, r, i - 1)
+        prev = self.at(self.PREV, r, i)
         with np.errstate(all="ignore"):
             hit = np.zeros(np.broadcast(r, i, P).shape, bool)
-            for w, th in c["k2"]:
-                hit |= (P / self.at(self.C, r, i - w + 1) - 1) * 100 > th
+            for w, th in c["k2"]:  # price moves adjusted for dividends / rights in between
+                hit |= (P / self.at(self.C, r, i - w + 1) * self.at(self.CF, r, i) / self.at(self.CF, r, i - w + 1) - 1) * 100 > th
             lo = np.clip(np.asarray(i) - 29, 0, self.L)
             k1 = self.cs1[r, np.clip(i, 0, self.L)] - self.cs1[r, lo] > 0  # clause 1 in the last 30 days
             s = self.s6(r, i, P)
@@ -327,15 +360,14 @@ class Market:
         v59 = self.vol59(r, i)
         with np.errstate(all="ignore"):
             mult = V / ((v59 + V) / 60)
-            return (V > 0) & (v59 > 0) & self.big(r, i, P) & (mult >= c["k3m"]) & \
-                (mult - self.day(self.mmult, i - 1, 1) >= c["k3mkt"])
+            return (V > 0) & (v59 > 0) & self.big(r, i, P) & (mult >= c["k3m"])
 
     def k4(self, r, i, P, V):
         c = self.cfg
         sh = self.sh(r, i)
         with np.errstate(all="ignore"):
             t = V / sh * 100
-            return (V > 0) & (sh > 0) & self.big(r, i, P) & (t >= c["k4t"]) & (t - self.day(self.mturn, i - 1, 0) >= c["k4mkt"])
+            return (V > 0) & (sh > 0) & self.big(r, i, P) & (t >= c["k4t"])
 
     def k6(self, r, i, P, V):
         """Clause 6: high PE (or loss), high PB, PB far above its industry, enough turnover.
@@ -354,11 +386,11 @@ class Market:
         c, sh = self.cfg, float(self.at(self.SH, r, i - 1))
         if k == 3:
             v59 = float(self.vol59(r, i))
-            m = max(c["k3m"], float(self.day(self.mmult, i - 1, 1)) + c["k3mkt"])
-            return m * v59 / (60 - m) if v59 and not math.isnan(v59) and m < 60 else None
+            m = c["k3m"]
+            return m * v59 / (60 - m) if v59 and not math.isnan(v59) else None
         if math.isnan(sh):
             return None
-        return max(c["k4t"], float(self.day(self.mturn, i - 1, 0)) + c["k4mkt"]) / 100 * sh if k == 4 else \
+        return c["k4t"] / 100 * sh if k == 4 else \
             max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
 
     # ---- rules: which rule fires, and how many more clause-1 days are needed ----
@@ -454,7 +486,7 @@ class Market:
             ttp, tfp, tfn = ttp + int((pr & act).sum()), tfp + int((pr & ~act).sum()), tfn + int((act & ~pr).sum())
         # D) clauses 2/3/4/6 checked on history
         check, rep6 = {}, [0, 0]
-        for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 1), (6, self.k6, 1)):
+        for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 6), (6, self.k6, 6)):  # need 6 days of history
             a = b = f = 0
             for i in range(start, T + 1):
                 ks = self.keys[i]
@@ -469,11 +501,11 @@ class Market:
                 if k == 6 and not self.pe_day[i - 1]:
                     continue
                 ks, P, Vv = ks[g], P[g], Vv[g]
-                pr, ac = fn_(ks, i, P, Vv), self.ACT[k][ks, i]
-                a, b, f = a + int((pr & ac).sum()), b + int((pr & ~ac).sum()), f + int((ac & ~pr).sum())
+                pr, ac, anyn = fn_(ks, i, P, Vv), (self.ACT6PB if k == 6 else self.ACT[k])[ks, i], self.ACT[k][ks, i]
+                a, b, f = a + int((pr & ac).sum()), b + int((pr & ~anyn).sum()), f + int((ac & ~pr).sum())
                 if k == 6:
                     y = pr & self.ACT[6][ks, i - 1]
-                    rep6 = [rep6[0] + int((y & ac).sum()), rep6[1] + int(y.sum())]
+                    rep6 = [rep6[0] + int((y & anyn).sum()), rep6[1] + int(y.sum())]
             check[k] = [a, b, f]
         check["rep6"] = rep6
         # E) today's lists

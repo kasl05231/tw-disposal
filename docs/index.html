@@ -216,7 +216,7 @@ function render(J){
     ['要漲 3～10%', rate(sum2(bt('A_3to6'),bt('A_6to10')))+'%', '回測'],
     ['所有「差 1 次」', rate(h1)+'%', `${h1[0]}/${h1[1]}，回測`],
     ['規則重算 vs 實際處置', `${rp[0]}/${rp[1]}`, '幾乎全對'],
-    ...[[2,'② 長期漲幅'],[3,'③ 成交量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比＋產業淨值比']].map(([k,l])=>{const a=W.clauseCheck?.[k],b=X.clauseCheck?.[k]; if(!a||!b) return null; const tp=a[0]+b[0],fn=a[2]+b[2]; return [l+' 抓到官方公告', rate([tp,tp+fn])+'%', `${tp}/${tp+fn}，回測`+(k===6?'（大戶買賣那條看不到）':'')];}).filter(Boolean),
+    ...[[2,'② 長期漲幅'],[3,'③ 成交量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比＋淨值比（大戶那條不算）']].map(([k,l])=>{const a=W.clauseCheck?.[k],b=X.clauseCheck?.[k]; if(!a||!b) return null; const tp=a[0]+b[0],fn=a[2]+b[2]; return [l+' 抓到官方公告', rate([tp,tp+fn])+'%', `${tp}/${tp+fn}，回測`];}).filter(Boolean),
     ...(W.clauseCheck?.rep6?[['⑥ 今天中、明天再中', rate(sum2(W.clauseCheck.rep6,X.clauseCheck.rep6))+'%', '條件也成立時，回測']]:[]),
   ];
   $('#l4').innerHTML=L.map(([a,b,c])=>`<div class="li"><span>${a}</span><span class="r num"><b style="font-weight:600">${b}</b><small>${c}</small></span></div>`).join('');
