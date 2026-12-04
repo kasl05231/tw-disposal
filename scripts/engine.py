@@ -322,7 +322,9 @@ def trading_days_between(a, b):
 # ---------- main per market ----------
 def run_market(mkt):
     notices, punish, names, px = load_market(mkt)
-    D = sorted(d for d in px if px[d])
+    # only use days whose attention notices are out (prices come out hours earlier)
+    last_notice = max(roc(r[5]) for f in glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json")) for r in load(f, []))
+    D = sorted(d for d in px if px[d] and d <= last_notice)
     cfg = CFG[mkt]
     S = build(notices, punish, D)
     mk = market_avg(px, D)
