@@ -27,6 +27,7 @@ class Ctx:
         for c, d, ks, *_ in notices:
             if 1 in ks and d in self.idx:
                 self.k1.setdefault(c, set()).add(self.idx[d])
+        self._vcum = {}  # running volume sums per stock (see vol59)
         self.mk6 = {}    # market average 6-day cumulative %
         self.mmult = {}  # market average volume multiple vs 60-day mean
         self.mturn = {}  # market average turnover %
@@ -55,8 +56,26 @@ class Ctx:
         return e.s5_of(self.px, self.D, i - 1, code)
 
     def vol59(self, i, code):
-        vs = [self.v(i - k, code) for k in range(1, 60)]
-        return None if any(x is None for x in vs) else sum(vs)
+        """Sum of volume over the 59 days before day i (None if any day is missing).
+        Uses running sums per stock: much faster than adding 59 numbers each time."""
+        if i - 59 < 0:
+            return None
+        cs = self._vcum.get(code)
+        if cs is None:
+            tot, cnt, acc_t, acc_c = [0.0], [0], 0.0, 0
+            for k in range(len(self.D)):
+                x = self.v(k, code)
+                if x is not None:
+                    acc_t += x
+                    acc_c += 1
+                tot.append(acc_t)
+                cnt.append(acc_c)
+            cs = self._vcum[code] = (tot, cnt)
+        tot, cnt = cs
+        lo, hi = i - 59, min(i, len(self.D))
+        if hi - lo < 59 or cnt[hi] - cnt[lo] < 59:
+            return None
+        return tot[hi] - tot[lo]
 
     def _market(self, i):
         d = self.D[i]
