@@ -129,6 +129,14 @@ def main():
             print("skip day", d, e, flush=True)
 
 
+def save_names(mkt, names):
+    """Keep a code -> name list (newest names win)."""
+    p = os.path.join(RAW, f"names_{mkt}.json")
+    old = load(p, {})
+    old.update(names)
+    save(p, old)
+
+
 def holidays(today):
     hol = []
     for y in (today.year, today.year + 1):
@@ -174,6 +182,7 @@ def one_day(d):
             out = {r[0]: [num(r[5]), num(r[8]), num(r[2]), None] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
             if out:
                 save(p, out)
+                save_names("twse", {r[0]: r[1].strip() for r in tb["data"] if re.fullmatch(r"\d{4}", r[0])})
         p = os.path.join(RAW, "px2_tpex", d + ".json")
         if not os.path.exists(p):
             print("px tpex", d, flush=True)
@@ -182,6 +191,7 @@ def one_day(d):
             out = {r[0]: [num(r[4]), num(r[2]), num(r[8]), num(r[15])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
             if out:
                 save(p, out)
+                save_names("tpex", {r[0]: r[1].strip() for r in rows if re.fullmatch(r"\d{4}", r[0])})
         p = os.path.join(RAW, "pe_twse", d + ".json")
         if not os.path.exists(p):
             print("pe twse", d, flush=True)

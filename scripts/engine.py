@@ -115,11 +115,11 @@ def trig(s, t, upto=None, extra=()):
     return None
 
 
-def need(s, t):
-    """As of close of day t: 0 = disposed today, 1/2 = more 第一款 days needed, 9 = far."""
+def need(s, t, most=2):
+    """As of close of day t: 0 = disposed today, 1/2/3 = more 第一款 days needed, 9 = far."""
     if t in s.pub:
         return 0, None
-    for n in (1, 2):
+    for n in range(1, most + 1):
         r = trig(s, t + n, upto=t, extra=set(range(t + 1, t + n + 1)))
         if r:
             return n, r
@@ -407,6 +407,25 @@ def run_market(mkt):
                     **({"close": k["close"], "up": k["up"], "dn": k["dn"], "req": k["req"], "lu": k["lu"], "ld": k["ld"],
                         "lt5": k["close"] < 5} if k else {"close": close(px, D, T, c)})})
 
+    # G) status of every stock for the watch list: [name, n, c10, run, kt, k1 up price]
+    allnames = load(os.path.join(RAW, f"names_{mkt}.json"), {})
+    watch = {}
+    for c in set(px[D[T]]) | set(S):
+        s = S.get(c)
+        if s is None:
+            watch[c] = [allnames.get(c) or names.get(c, ""), 3, 0, 0, [], None]
+            continue
+        n, _ = need(s, T, most=3)
+        last = max([p for p in s.pub if p <= T], default=-1)
+        run = 0
+        i = T
+        while i > last and i in s.k1:
+            run += 1
+            i -= 1
+        c10 = sum(1 for j in range(10) if T - j > last and (T - j) in s.k18)
+        k = k1_trigger(px, D, T, c, cfg, mk.get(D[T], 0)) if n <= 3 else None
+        watch[c] = [allnames.get(c) or names.get(c, ""), n, c10, run, sorted(kt.get(c, [])), k["up"] if k else None]
+
     # E) currently in disposal
     cur = []
     nxt = next_trading(D[T])
@@ -467,7 +486,7 @@ def run_market(mkt):
     return {"date": D[T], "days": len(D), "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
             "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
             "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": summarize(events(punish, D, px)),
-            "btFrom": D[30] if len(D) > 30 else None, "next": next_trading(D[T]), "mkt": round(mk.get(D[T], 0), 2)}
+            "btFrom": D[30] if len(D) > 30 else None, "watch": watch, "next": next_trading(D[T]), "mkt": round(mk.get(D[T], 0), 2)}
 
 
 def forward_track(out):
