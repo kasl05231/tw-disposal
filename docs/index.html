@@ -137,7 +137,7 @@ function render(J){
   </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
   n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn));
-    o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':'不會觸發'}`;}; j(); inp.addEventListener('input',j);});
+    o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">會觸發</b>':x.rule==='連續3日第1款'?'不會觸發':'第一款不會觸發（其他款還可能）'}`;}; j(); inp.addEventListener('input',j);});
 
   n2.sort((a,b)=>(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // closest to trigger first, then code
   const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">7 天</span>':''}</span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
