@@ -314,12 +314,13 @@ def run_market(mkt):
                 h1 += hit
                 k = k1_trigger(px, D, t, c, cfg, mk.get(D[t], 0))
                 key = ("A_" if rule == "連續3日第1款" else "B_") + (bucket(k["req"]) if k else "na")
+                # store as [hits, total]
                 bt.setdefault(key, [0, 0])
-                bt[key][0] += 1
-                bt[key][1] += hit
+                bt[key][0] += hit
+                bt[key][1] += 1
                 by_rule.setdefault(rule, [0, 0])
-                by_rule[rule][0] += 1
-                by_rule[rule][1] += hit
+                by_rule[rule][0] += hit
+                by_rule[rule][1] += 1
             if n == 2 and t + 2 <= T:
                 n2 += 1
                 h2 += (t + 2) in s.pub
@@ -416,7 +417,7 @@ def official_check(out):
         off = sorted({r[0] for r in oc.get(m, []) if re.fullmatch(r"\d{4}", str(r[0]))})
         mine = sorted(x["code"] for x in out[m]["now"] if x["n"] == 1)
         res[m] = {"officialDate": odate, "official": off, "mine": mine, "same": off == mine,
-                  "fresh": odate == out[m]["date"] if odate else None}
+                  "fresh": odate == out[m]["date"] if odate else True}
     return res
 
 
