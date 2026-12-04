@@ -539,6 +539,38 @@ def official_check(out):
     return res
 
 
+def series(mkt, days=60):
+    """Last `days` closes of every stock, with attention-notice days and disposal periods,
+    for the small chart on the page. Written to docs/series.json (loaded only when needed)."""
+    notices, punish, names, px = load_market(mkt)
+    last_notice = max(roc(r[5]) for f in glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json")) for r in load(f, []))
+    D = sorted(d for d in px if px[d] and d <= last_notice)[-days:]
+    idx = {d: i for i, d in enumerate(D)}
+    closes = {}
+    for c in px[D[-1]]:
+        closes[c] = [px[d].get(c, [None, None])[1] for d in D]
+    marks = {}  # code -> {day index: 1 (clause 1) or 2 (other clause)}
+    for c, d, ks, *_ in notices:
+        if d in idx and c in closes:
+            m = marks.setdefault(c, {})
+            m[idx[d]] = 1 if 1 in ks or m.get(idx[d]) == 1 else 2
+    disp = {}  # code -> [[start index, end index], ...]
+    for c, pub, reason, measure, period in punish:
+        mm = re.search(r"(\d+)/(\d+)/(\d+)\D+(\d+)/(\d+)/(\d+)\s*$", period or "")
+        if not mm or c not in closes:
+            continue
+        a = f"{int(mm[1])+1911}{int(mm[2]):02d}{int(mm[3]):02d}"
+        b = f"{int(mm[4])+1911}{int(mm[5]):02d}{int(mm[6]):02d}"
+        if b < D[0] or a > D[-1]:
+            continue
+        si = next((i for i, d in enumerate(D) if d >= a), len(D))
+        ei = max((i for i, d in enumerate(D) if d <= b), default=-1)
+        if si <= ei:
+            disp.setdefault(c, []).append([si, ei])
+    return {"dates": D, "c": closes, "n": {c: [[i, t] for i, t in sorted(m.items())] for c, m in marks.items()},
+            "d": disp}
+
+
 def main():
     out = {"generated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
            "twse": run_market("twse"), "tpex": run_market("tpex")}
@@ -547,6 +579,8 @@ def main():
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     with open(os.path.join(ROOT, "docs", "data.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(ROOT, "docs", "series.json"), "w", encoding="utf-8") as f:
+        json.dump({"twse": series("twse"), "tpex": series("tpex")}, f, ensure_ascii=False, separators=(",", ":"))
     for m in ("twse", "tpex"):
         o = out[m]
         print(m, o["date"], "replay", o["replay"], "hit1", o["hit1"], "trigger", o["trigger"],

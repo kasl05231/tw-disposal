@@ -79,6 +79,15 @@ details[open]>.row::after{transform:rotate(45deg)}
   </div>
   <datalist id="wlist"></datalist>
 </section>
+<style>
+.trend{color:var(--blue);text-decoration:none;display:inline-block;padding:10px 0}
+.pop{position:fixed;z-index:20;width:min(340px,calc(100vw - 24px));background:var(--card);border-radius:14px;padding:14px 14px 10px;box-shadow:0 10px 40px rgba(0,0,0,.25),0 0 0 .5px var(--sep);font-size:13px;color:var(--sub);animation:fade .15s ease both}
+.pop b{color:var(--ink);font-size:15px}
+.pop svg{display:block;width:100%;height:150px;margin:8px 0 6px}
+.pop .lg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+.pop .lg i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.pop a{color:var(--blue);text-decoration:none;font-size:13px;display:inline-block;padding:8px 0 2px}
+</style>
 <main class="wrap">
   <div class="group" id="main"></div>
   <p class="foot">觸發＝達到第一款注意標準。機率＝過去同樣情況隔天真的被公告處置的比例。依機率高到低排，同機率的離觸發價近的在前。點一下看每一款的條件、自己試算。</p>
@@ -180,7 +189,7 @@ function render(J){
   $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
     <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num"><span class="cu" data-v="${x.p??''}">${x.p??'—'}</span>%<small>機率</small></span><span class="cond">${cond(x)}</span></summary>
     <div class="detail">${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.rule!=='連續3日第1款'?`這條規則第 1～8 款任一款都算，下面任一條成立就會被列注意：<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')}<br>⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。${(x.why||[]).length?`<br><b style="color:var(--ink)">${md(W.date)} 官方列注意的原因：</b><br>${x.why.map(([k,r])=>`・${esc(KN[k]||'第'+k+'款')}：${esc(r)}`).join('<br>')}<br>`:''}`:''}${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
-      <a href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" style="color:var(--blue);text-decoration:none;display:inline-block;padding:10px 0">看走勢 ›</a>
+      <a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
       <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="0.01" value="${x.close}"><span id="r${i}"></span></div></div>
   </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
   motion();
@@ -262,6 +271,40 @@ function watchlist(J){
     list.push(c); save(); $('#win').value=''; draw();});
   draw();
 }
+
+// ---- small price chart when pointing at "看走勢" (tap on phones) ----
+let SER=null; const ser=()=>SER||(SER=fetch('series.json',{cache:'no-store'}).then(r=>r.json()));
+const pop=document.createElement('div'); pop.className='pop'; pop.hidden=true; document.body.appendChild(pop);
+function place(a){const r=a.getBoundingClientRect(), w=pop.offsetWidth, h=pop.offsetHeight;
+  let x=Math.min(Math.max(12,r.left),innerWidth-w-12), y=r.bottom+8; if(y+h>innerHeight-12) y=Math.max(12,r.top-h-8);
+  pop.style.left=x+'px'; pop.style.top=y+'px';}
+async function showTrend(a, touch){
+  const c=a.dataset.c, m=a.dataset.m, up=parseFloat(a.dataset.up);
+  pop.hidden=false; pop.innerHTML='<b>載入中…</b>'; place(a);
+  let S; try{S=(await ser())[m];}catch(e){pop.innerHTML='<b>走勢圖載入失敗</b>';return;}
+  if(pop.dataset.for!==c && pop.hidden) return;
+  const ys=S.c[c]||[], D=S.dates; const v=ys.filter(x=>x!=null); if(!v.length){pop.innerHTML='<b>沒有資料</b>';return;}
+  const W=320,H=150,P=6; let lo=Math.min(...v), hi=Math.max(...v); if(up>0){lo=Math.min(lo,up);hi=Math.max(hi,up);} const pad=(hi-lo)*.08||1; lo-=pad; hi+=pad;
+  const X=i=>P+i*(W-2*P)/Math.max(1,D.length-1), Y=y=>H-P-(y-lo)*(H-2*P)/(hi-lo);
+  const dsp=(S.d[c]||[]).map(([a2,b])=>`<rect x="${X(a2)-3}" y="0" width="${X(b)-X(a2)+6}" height="${H}" fill="var(--fill)"/>`).join('');
+  const path=ys.map((y,i)=>y==null?'':`${i&&ys[i-1]!=null?'L':'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join('');
+  const dots=(S.n[c]||[]).filter(([i])=>ys[i]!=null).map(([i,t])=>`<circle cx="${X(i)}" cy="${Y(ys[i])}" r="${t===1?3:2.2}" fill="${t===1?'var(--red)':'var(--sub)'}"/>`).join('');
+  const trg=up>0?`<line x1="0" x2="${W}" y1="${Y(up)}" y2="${Y(up)}" stroke="var(--orange)" stroke-dasharray="4 3"/><text x="${W-2}" y="${Y(up)-4}" text-anchor="end" font-size="11" fill="var(--orange)">觸發 ${f2(up)}</text>`:'';
+  const first=v[0], last=v[v.length-1], ch=(last/first-1)*100;
+  pop.innerHTML=`<b>${esc(a.dataset.n||'')} ${esc(c)}</b> 近 ${D.length} 個交易日 <span class="${cls(ch)}">${pct(ch)}</span><br>${md(D[0])}～${md(D[D.length-1])}，最後收盤 ${f2(last)}
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(c)} 收盤走勢">${dsp}${trg}<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>${dots}</svg>
+    <div class="lg"><span><i style="background:var(--red)"></i>第一款注意</span><span><i style="background:var(--sub)"></i>其他款注意</span><span><i style="background:var(--fill);border-radius:2px"></i>處置期間</span></div>
+    ${touch?`<a href="${a.href}" target="_blank" rel="noopener">到 Yahoo 看完整走勢 ›</a>`:''}`;
+  place(a);
+}
+document.addEventListener('pointerover',e=>{const a=e.target.closest?.('.trend'); if(a&&e.pointerType==='mouse'){pop.dataset.for=a.dataset.c; showTrend(a,false);}});
+document.addEventListener('pointerout',e=>{const a=e.target.closest?.('.trend'); if(a&&e.pointerType==='mouse'&&!a.contains(e.relatedTarget)){pop.hidden=true;pop.dataset.for='';}});
+document.addEventListener('click',e=>{const a=e.target.closest?.('.trend');
+  if(a&&matchMedia('(hover: none)').matches&&pop.dataset.for!==a.dataset.c){e.preventDefault(); pop.dataset.for=a.dataset.c; showTrend(a,true); return;}
+  if(!a&&!pop.contains(e.target)){pop.hidden=true;pop.dataset.for='';}});
+document.addEventListener('focusin',e=>{const a=e.target.closest?.('.trend'); if(a&&a.matches(':focus-visible')){pop.dataset.for=a.dataset.c; showTrend(a,false);}});
+// keep the chart next to its link while the page scrolls
+addEventListener('scroll',()=>{if(!pop.hidden){const a=document.querySelector(`.trend[data-c="${pop.dataset.for}"]`); if(a) place(a);}},{passive:true});
 // small motions: count-up numbers and smooth open/close (off if user prefers less motion)
 function motion(){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
