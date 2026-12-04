@@ -1,17 +1,19 @@
 """Daily self check. Exits with an error (GitHub then emails the owner) when:
 - the rule replay no longer matches real disposals,
 - our "1 more time" list differs from the official list for the same day,
+- a stock announced for disposal on the data day is still listed as "1-2 more",
 - the late run finds that today's data never arrived,
 - docs/data.json is missing something the page needs.
 """
 import datetime as dt
+import glob
 import json
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-import engine  # noqa: E402  (for the holiday list)
+import engine  # noqa: E402  (holiday list and file helpers)
 
 problems = []
 d = json.load(open(os.path.join(ROOT, "docs", "data.json"), encoding="utf-8"))
@@ -26,6 +28,12 @@ for m in ("twse", "tpex"):
         problems.append(f"{m}: rule replay found only {tp}/{tp + fn} real disposals")
     if fp > 2:
         problems.append(f"{m}: rule replay made {fp} disposals that did not happen")
+    # stocks already announced for disposal on the data day must not be in the 1-2 more list
+    disposed = {str(r[2]) for f in glob.glob(os.path.join(ROOT, "data", "raw", f"{m}_punish", "*.json"))
+                for r in engine.load(f, []) if engine.roc(r[1]) == o.get("date")}
+    clash = sorted(x["code"] for x in o.get("now", []) if x["code"] in disposed)
+    if clash:
+        problems.append(f"{m}: {clash} were announced for disposal on {o.get('date')} but are still listed")
     off = d.get("official", {}).get(m, {})
     if off.get("fresh") and not off.get("same"):
         problems.append(f"{m}: 1-more list {off.get('mine')} != official {off.get('official')}")

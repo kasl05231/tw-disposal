@@ -14,9 +14,13 @@ NEW_RULE = "20260810"  # disposal period was shortened from this day
 # thresholds from the official rules, checked against past notices
 CFG = {
     "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5, k3mkt=4,
-                 k4t=10, k4mkt=5, k6pe=60, k6pb=6, k6t=5, k6lots=3000),
+                 k4t=10, k4mkt=5, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w=True),
     "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5, k3mkt=4,
-                 k4t=5, k4mkt=3, k6pe=65, k6pb=4, k6t=5, k6lots=0)}
+                 k4t=5, k4mkt=3, k6pe=65, k6pb=4, k6t=5, k6lots=0, k6x=1.4, k6w=False)}
+# clause 6 also needs PB >= k6x times the industry PB.
+# TWSE: 4x the market-value-weighted industry PB (matches every past notice).
+# TPEx: the rule is 2x, but their industry PB can't be rebuilt exactly; 1.4x our simple
+# industry mean keeps 98% of real notices and removes about half of the false alarms.
 CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
       "十一": 11, "十二": 12, "十三": 13, "十四": 14}
 RULES = [None, "連續3日第1款", "連續5日", "10日內6次", "30日內12次"]
@@ -140,6 +144,7 @@ def seqsum(v):
 class Market:
     def __init__(self, mkt):
         self.mkt, self.cfg = mkt, CFG[mkt]
+        cfg = self.cfg
         notices, punish, names, last = [], {}, {}, ""
         for f in sorted(glob.glob(os.path.join(RAW, f"{mkt}_notice", "*.json"))):
             for r in load(f, []):
@@ -189,6 +194,22 @@ class Market:
                 ks, a = [k for k, _ in it], rows([v for _, v in it], 2)
                 a[a == 0] = nan
                 self.PE[ks, i], self.PB[ks, i], self.HASPE[ks, i] = a[:, 0], a[:, 1], True
+        # industry PB per stock per day (NaN = industry unknown -> check skipped)
+        ind = (load(os.path.join(RAW, "industry.json"), {}) or {}).get(mkt, {})
+        gid = {g: n for n, g in enumerate(sorted(set(ind.values())))}
+        G = np.array([gid.get(ind.get(c), -1) for c in codes])
+        self.IPB = np.full((N, L + 1), nan)
+        with np.errstate(all="ignore"):
+            for i in range(L):
+                pb, mv = self.PB[:, i], C[:, i] * SH[:, i]
+                ok = (G >= 0) & (pb > 0)
+                if cfg["k6w"]:  # total market value / total book value
+                    ok &= mv > 0
+                    num, den = (np.bincount(G[ok], w, len(gid)) for w in (mv[ok], mv[ok] / pb[ok]))
+                else:  # simple mean
+                    num, den = np.bincount(G[ok], pb[ok], len(gid)), np.bincount(G[ok], None, len(gid))
+                v = np.where(den > 0, num / np.where(den > 0, den, 1), nan)
+                self.IPB[G >= 0, i] = v[G[G >= 0]]
         # notice / disposal flags
         def flags(pick):
             m = np.zeros((N, L), bool)
@@ -317,15 +338,17 @@ class Market:
             return (V > 0) & (sh > 0) & self.big(r, i, P) & (t >= c["k4t"]) & (t - self.day(self.mturn, i - 1, 0) >= c["k4mkt"])
 
     def k6(self, r, i, P, V):
-        """Clause 6 base part: high PE (or loss), high PB, enough turnover. Industry / big-buyer part not checked."""
+        """Clause 6: high PE (or loss), high PB, PB far above its industry, enough turnover.
+        The other path (one big buyer/seller or broker) can't be seen in public data."""
         c = self.cfg
         c0 = self.at(self.C, r, i - 1)
         has = self.at(self.HASPE, r, i - 1) == 1
         with np.errstate(all="ignore"):
             pe, pb = self.at(self.PE, r, i - 1) * P / c0, self.at(self.PB, r, i - 1) * P / c0
-            sh = self.sh(r, i)
+            sh, ip = self.sh(r, i), self.at(self.IPB, r, i - 1)
             return has & (c0 > 0) & ~np.isnan(pb) & (V > 0) & (np.isnan(pe) | (pe >= c["k6pe"])) & \
-                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (V >= c["k6lots"] * 1000)
+                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (V >= c["k6lots"] * 1000) & \
+                (np.isnan(ip) | (pb >= c["k6x"] * ip))
 
     def need_vol(self, k, r, i):
         c, sh = self.cfg, float(self.at(self.SH, r, i - 1))
