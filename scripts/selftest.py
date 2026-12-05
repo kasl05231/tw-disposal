@@ -56,15 +56,27 @@ if trading and now.hour * 60 + now.minute >= 21 * 60 + 30:
     for m in ("twse", "tpex"):
         if d.get(m, {}).get("date") != today:
             problems.append(f"{m}: data is still {d.get(m, {}).get('date')}, today is {today} -> see fetch summary")
-prev = now.date() - dt.timedelta(days=1)  # last trading day before today
-while prev.weekday() > 4 or prev.strftime("%Y%m%d") in engine.HOL:
-    prev -= dt.timedelta(days=1)
+# last trading day before today: from the index history (knows typhoon closures), else the holiday list
+cal = sorted(engine.any_date(r[0]) for f in glob.glob(os.path.join(ROOT, "data", "raw", "cal", "*.json"))
+             for r in engine.load(f, []))
+prev = max((x for x in cal if x < today), default=None)
+if not prev:
+    p = now.date() - dt.timedelta(days=1)
+    while p.weekday() > 4 or p.strftime("%Y%m%d") in engine.HOL:
+        p -= dt.timedelta(days=1)
+    prev = p.strftime("%Y%m%d")
 for m in ("twse", "tpex"):
-    if (d.get(m, {}).get("date") or "") < prev.strftime("%Y%m%d"):
-        problems.append(f"{m}: data is from {d.get(m, {}).get('date')}, older than the last trading day {prev:%Y%m%d}")
+    if (d.get(m, {}).get("date") or "") < prev:
+        problems.append(f"{m}: data is from {d.get(m, {}).get('date')}, older than the last trading day {prev}")
 
 # fetch problems: a changed table is an error; a network failure is only a warning (next run retries)
 st = engine.load(os.path.join(ROOT, "data", "raw", "fetch_status.json"), {}) or {}
+try:
+    age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(st["time"])
+    if age > dt.timedelta(hours=3):
+        print(f"warning: fetch_status.json is {age} old -> fetch may not have run; see the fetch step log")
+except (KeyError, ValueError, TypeError):
+    print("warning: fetch_status.json missing or unreadable")
 for k, v in (st.get("bad") or {}).items():
     if v.startswith("schema"):
         problems.append(f"fetch {k}: {v} -> update SCHEMA and column numbers in scripts/fetch.py")

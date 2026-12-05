@@ -93,12 +93,15 @@ def save(path, obj):
 
 
 def save_rows(path, rows, name):
-    """Save a month of rows, but never let an empty or shorter reply wipe rows we already have."""
+    """Save a month of rows, but never let an empty or half-size reply wipe rows we already have
+    (a glitchy reply). A few rows fewer is allowed: the exchange can correct a list."""
     old = load(path, [])
-    if len(rows) < len(old):
+    if len(rows) < len(old) / 2:
         print(f"!! {name}: got {len(rows)} rows, saved file has {len(old)}; keeping saved file", flush=True)
-        STATUS[name] = f"fail: reply shorter than saved file ({len(rows)} < {len(old)})"
+        STATUS[name] = f"fail: reply much shorter than saved file ({len(rows)} < {len(old)})"
         return
+    if len(rows) < len(old):
+        print(f"note: {name}: {len(old)} -> {len(rows)} rows (exchange removed some)", flush=True)
     save(path, rows)
 
 
@@ -129,6 +132,17 @@ def num(s):
 
 
 def main():
+    """Status is saved even if this run crashes, so selftest never reads an old "all ok"."""
+    try:
+        run()
+    except BaseException as e:
+        STATUS["fetch"] = f"fail: crashed: {type(e).__name__}: {e}"
+        raise
+    finally:
+        done()
+
+
+def run():
     today = dt.date.today()
     all_months = list(months(today))
     recent = set(all_months[-2:])   # always refresh last 2 months
@@ -190,16 +204,16 @@ def main():
         job(f"day {d}", lambda: one_day(d))
         if STATUS[f"day {d}"].startswith("fail: out of time"):
             break
-    done(days)
 
 
-def done(days):
+def done():
     """Print one summary line per problem and save the status file selftest reads."""
     bad = {k: v for k, v in STATUS.items() if v != "ok"}
-    print(f"fetch summary: {len(STATUS) - len(bad)} ok, {len(bad)} failed, last trading day {days[-1] if days else None}")
+    print(f"fetch summary: {len(STATUS) - len(bad)} ok, {len(bad)} failed")
     for k, v in bad.items():
         print(f"   {k}: {v}")
-    save(os.path.join(RAW, "fetch_status.json"), {"time": dt.datetime.now().isoformat(timespec="seconds"), "bad": bad})
+    save(os.path.join(RAW, "fetch_status.json"),
+         {"time": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "bad": bad})
 
 
 def keep_rows(path, rows):
