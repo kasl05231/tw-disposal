@@ -1,0 +1,177 @@
+"""Tests for the places where the forecast can quietly go wrong.
+They check rules that must hold on all data (today's and future), not fixed counts.
+Run: python -m unittest discover -s tests -v"""
+import glob, json, os, re, sys, tempfile, unittest
+import numpy as np
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import engine as e  # noqa: E402
+import fetch  # noqa: E402
+
+RAW = os.path.join(ROOT, "data", "raw")
+MK = {}
+
+
+def market(m):
+    if m not in MK:
+        MK[m] = e.Market(m)
+    return MK[m]
+
+
+class LimitPrices(unittest.TestCase):
+    def test_limit_prices_match_every_official_one(self):
+        """Trigger prices sit on the limit-up/down grid; check our rounding against every
+        limit price the exchanges printed in their ex-rights / capital-cut tables.
+        (Up limit is from the dividend-only reference, down limit from the full one.)"""
+        # table: (base for up, base for down, official up, official down) columns
+        cols = {"twse_exr": (10, 4, 7, 8), "twse_cut": (4, 4, 5, 6), "tpex_exr": (12, 4, 9, 10), "tpex_cut": (4, 4, 5, 6)}
+        n, bad = 0, []
+        for name, (bu, bd, u, d) in cols.items():
+            for f in glob.glob(os.path.join(RAW, name, "*.json")):
+                for r in e.load(f, []):
+                    vals = [e.num(r[i]) for i in (bu, bd, u, d)]
+                    if not re.fullmatch(r"[1-9]\d{3}", str(r[1]).strip()) or not all(vals):  # stocks only (ETFs tick differently)
+                        continue
+                    n += 1
+                    ours = (e.rt(vals[0] * 1.1, True), e.rt(vals[1] * 0.9, False))
+                    if ours != (vals[2], vals[3]):
+                        bad.append((name, r[1], vals, ours))
+        self.assertGreater(n, 100, "too few official limit prices to test with")
+        # 1 known odd row (reference above the base); more means our tick rounding broke
+        self.assertLessEqual(len(bad), max(2, n // 500), f"{len(bad)}/{n} differ: {bad[:5]}")
+
+    def test_grid_is_every_tick_between_limits(self):
+        for c0 in (9.99, 10.0, 49.95, 50.0, 99.9, 100.0, 499.5, 500.0, 999.0, 1000.0, 4.55):
+            g, lu, ld = e.grid(c0)
+            self.assertEqual((g[0], g[-1]), (ld, lu), c0)
+            for a, b in zip(g, g[1:]):  # each step is exactly the tick of the lower price
+                self.assertAlmostEqual(b - a, e.tick(a), places=6, msg=f"{c0}: {a}->{b}")
+
+
+class Truncation(unittest.TestCase):
+    def test_cut_to_two_decimals_never_rounds_up(self):
+        """The exchange cuts each daily % to 2 decimals. Float noise must not turn 0.29 into 0.28
+        or 9.999 into 10.00 (that flips a 32% threshold)."""
+        cases = {0.29: 0.29, -0.29: -0.29, 9.999: 9.99, -9.999: -9.99, 32.01: 32.01, 1.005: 1.0,
+                 (10.45 / 9.5 - 1) * 100: 10.0, 0.0: 0.0}
+        for x, want in cases.items():
+            self.assertEqual(float(e.tr2(np.float64(x))), want, x)
+
+
+def ref_rules(M, k):
+    """Slow, plain reading of the disposal rules for one stock, written apart from the engine.
+    Returns {t: (fires rule, need n, need rule)}."""
+    k1, k18 = [bool(x) for x in M.K1[k]], [bool(x) for x in M.K18[k]]
+    pub = [i for i in range(M.L) if M.PUB[k, i]]
+
+    def fire(a1, a18, t, last):
+        if t - 2 > last and all(a1[t - 2:t + 1]):
+            return 1  # 3 days in a row of clause 1
+        if t - 4 > last and all(a18[t - 4:t + 1]):
+            return 2  # 5 days in a row of clauses 1-8
+        if a18[t] and t > last:
+            if sum(a18[max(t - 9, last + 1, 0):t + 1]) >= 6:
+                return 3  # 6 times in 10 days
+            if sum(a18[max(t - 29, last + 1, 0):t + 1]) >= 12:
+                return 4  # 12 times in 30 days
+        return 0
+
+    out = {}
+    for t in range(30, M.L):
+        f = fire(k1, k18, t, max([p for p in pub if p < t], default=-1))  # counting restarts after a disposal
+        last = max([p for p in pub if p <= t], default=-1)
+        n, rule = (0, 0) if t in pub else (9, 0)
+        if n:
+            for extra in (1, 2):  # pretend the next days are clause-1 days
+                r = fire(k1[:t + 1] + [True] * extra, k18[:t + 1] + [True] * extra, t + extra, last)
+                if r:
+                    n, rule = extra, r
+                    break
+        out[t] = (f, n, rule)
+    return out
+
+
+class Rules(unittest.TestCase):
+    def test_engine_rules_equal_plain_reading_on_all_days(self):
+        bad = []
+        for m in ("twse", "tpex"):
+            M = market(m)
+            ref = {M.row[c]: ref_rules(M, M.row[c]) for c in M.S}
+            for t in range(30, M.L):
+                f, (n, r) = M.fires(t), M.need(t)
+                for k, want in ref.items():
+                    want = want[t]
+                    got = (int(f[k]), int(n[k]), int(r[k]))
+                    if got != want:
+                        bad.append((m, M.codes[k], M.D[t], got, want))
+        self.assertEqual(bad[:10], [], f"{len(bad)} stock-days differ (market, code, day, engine, reference)")
+
+
+
+class SixDayMove(unittest.TestCase):
+    def test_our_six_day_move_equals_every_official_number(self):
+        """Every clause-1 notice prints the 6-day % move. Ours must be the same number,
+        including across ex-dividend days."""
+        pat = re.compile(r"累積(?:收盤價|之最後成交價)(漲|跌)幅達([\d.]+)%")
+        n, bad = 0, []
+        for m in ("twse", "tpex"):
+            M = market(m)
+            for c, d, ks, text in M.notices:
+                x = pat.search(re.sub(r"<[^>]+>", "", text))
+                if 1 not in ks or not x or d not in M.idx or M.idx[d] < 6:
+                    continue
+                k, i = M.row[c], M.idx[d]
+                ours = M.S5[k, i - 1] + e.tr2(M.RP[k, i])
+                want = float(x[2]) * (1 if x[1] == "漲" else -1)
+                if np.isnan(ours):
+                    continue
+                n += 1
+                if abs(ours - want) > 0.011:
+                    bad.append((m, c, d, round(float(ours), 2), want))
+        self.assertGreater(n, 1000)
+        # a few stocks have odd cases (e.g. first days after listing); more than 1% means a real bug
+        self.assertLess(len(bad) / n, 0.01, f"{len(bad)}/{n} differ, e.g. {bad[:8]}")
+
+
+class Gaps(unittest.TestCase):
+    def test_missing_price_day_is_a_gap_not_a_shift(self):
+        M0 = market("tpex")
+        hide = M0.D[100]
+        real = e.load
+
+        def fake(path, default=None):
+            return default if path.endswith(os.path.join("px2_tpex", hide + ".json")) else real(path, default)
+        e.load = fake
+        try:
+            M = e.Market("tpex")
+        finally:
+            e.load = real
+        self.assertEqual(M.D, M0.D, "day list must not change when a price file is missing")
+        self.assertIn(hide, M.gaps["px"])
+        k = M.row[M0.codes[0]]
+        for t in range(100, 105):  # every 6-day window that covers the hidden day is unknown
+            self.assertTrue(np.isnan(M.S5[k, t]), t)
+
+
+class FetchGuards(unittest.TestCase):
+    def test_moved_column_is_refused_and_nothing_saved(self):
+        fetch.RAW, fetch.SLEEP = tempfile.mkdtemp(), 0
+        reply = {"fields": ["證券代號", "證券名稱", "收盤價", "殖利率(%)", "股利年度", "殖利率", "股價淨值比"],
+                 "data": [["2330", "x", "1", "1", "1", "20", "5"]]}
+        fetch.get_json = lambda url, method="GET", tries=4: reply if "BWIBBU" in url else {}
+        fetch.job("t", lambda: fetch.one_day("20261204"))
+        self.assertTrue(fetch.STATUS["t"].startswith("schema: pe_twse"), fetch.STATUS["t"])
+        self.assertFalse(os.path.exists(os.path.join(fetch.RAW, "pe_twse", "20261204.json")))
+
+    def test_empty_reply_never_wipes_saved_rows(self):
+        fetch.RAW = tempfile.mkdtemp()
+        p = os.path.join(fetch.RAW, "twse_notice", "202612.json")
+        fetch.save(p, [["1", "2330"], ["2", "2317"]])
+        fetch.save_rows(p, [], "twse_notice")
+        with open(p, encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

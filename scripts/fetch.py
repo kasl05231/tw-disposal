@@ -18,6 +18,56 @@ class OutOfTime(Exception):
     pass
 
 
+class SchemaError(Exception):
+    """The exchange changed a table's columns: stop, don't save wrong numbers."""
+
+
+# Columns we read, by position. If the exchange moves a column, fetch stops with a clear message.
+SCHEMA = {
+    "cal": {0: "日期", 4: "發行量加權股價指數"},
+    "twse_notice": {1: "證券代號", 2: "證券名稱", 4: "注意交易資訊", 5: "日期"},
+    "twse_punish": {1: "公布日期", 2: "證券代號", 3: "證券名稱", 5: "處置條件", 6: "處置起迄時間", 7: "處置措施"},
+    "tpex_notice": {1: "證券代號", 2: "證券名稱", 4: "注意交易資訊", 5: "公告日期"},
+    "tpex_punish": {1: "公布日期", 2: "證券代號", 3: "證券名稱", 5: "處置起訖時間", 6: "處置原因", 7: "處置措施"},
+    "twse_exr": {0: "資料日期", 1: "股票代號", 10: "減除股利參考價"},
+    "twse_cut": {0: "恢復買賣日期", 1: "股票代號", 4: "恢復買賣參考價"},
+    "tpex_exr": {0: "除權息日期", 1: "代號", 4: "除權息參考價"},
+    "tpex_cut": {0: "恢復買賣日期", 1: "股票代號", 4: "減資恢復買賣開始日參考價格"},
+    "px_twse": {0: "證券代號", 1: "證券名稱", 2: "成交股數", 5: "開盤價", 8: "收盤價"},
+    "px_tpex": {0: "代號", 1: "名稱", 2: "收盤", 4: "開盤", 8: "成交股數", 15: "發行股數"},
+    "pe_twse": {0: "證券代號", 5: "本益比", 6: "股價淨值比"},
+    "pe_tpex": {0: "股票代號", 2: "本益比", 6: "股價淨值比"},
+}
+STATUS = {}  # source -> "ok" / "fail: ..." / "schema: ..." (saved to data/raw/fetch_status.json)
+
+
+def table(j, name):
+    """Rows of a TWSE ({fields, data}) or TPEx ({tables: [{fields, data}]}) reply, columns checked."""
+    t = j if "fields" in j or "data" in j else (j.get("tables") or [{}])[0]
+    fields, rows = t.get("fields") or [], t.get("data") or []
+    if rows:
+        bad = {i: (fields[i] if i < len(fields) else None) for i, want in SCHEMA[name].items()
+               if i >= len(fields) or want not in fields[i]}
+        if bad:
+            raise SchemaError(f"{name}: columns changed, expected {SCHEMA[name]}, got {fields}")
+    return rows
+
+
+def job(name, fn):
+    """Run one download; record the result so a failure is never silent."""
+    try:
+        fn()
+        STATUS.setdefault(name, "ok")
+    except OutOfTime as e:
+        STATUS[name] = f"fail: out of time at {e}"
+    except SchemaError as e:
+        STATUS[name] = f"schema: {e}"
+    except Exception as e:
+        STATUS[name] = f"fail: {type(e).__name__}: {e}"
+    if STATUS[name] != "ok":
+        print(f"!! {name}: {STATUS[name]}", flush=True)
+
+
 def get_json(url, method="GET", tries=4):
     for i in range(tries):
         if time.time() - T0 > MAX_SECONDS + 300:
@@ -33,20 +83,23 @@ def get_json(url, method="GET", tries=4):
     raise RuntimeError(f"failed: {url}")
 
 
-def safe(fn):
-    """Run one download job; a failure is logged and skipped so other data still saves."""
-    try:
-        fn()
-    except OutOfTime as e:
-        print("out of time at", e, flush=True)
-    except Exception as e:
-        print("skip:", e, flush=True)
-
-
 def save(path, obj):
+    """Write via a temp file so a killed run never leaves half a JSON file behind."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp, path)
+
+
+def save_rows(path, rows, name):
+    """Save a month of rows, but never let an empty or shorter reply wipe rows we already have."""
+    old = load(path, [])
+    if len(rows) < len(old):
+        print(f"!! {name}: got {len(rows)} rows, saved file has {len(old)}; keeping saved file", flush=True)
+        STATUS[name] = f"fail: reply shorter than saved file ({len(rows)} < {len(old)})"
+        return
+    save(path, rows)
 
 
 def load(path, default=None):
@@ -104,9 +157,7 @@ def main():
             if os.path.exists(path) and m not in recent:
                 continue
             print("fetch", name, key, flush=True)
-            j = get_json(url, method)
-            rows = j.get("data") if "data" in j else (j.get("tables") or [{}])[0].get("data")
-            save(path, rows or [])
+            job(name, lambda: save_rows(path, table(get_json(url, method), name), name))
 
     # trading days from calendar
     days = []
@@ -120,15 +171,15 @@ def main():
     # today's disposal lists: a disposal announced today only shows up in the
     # date-range query once its period starts, so also keep the plain list.
     # Merge, never overwrite: after midnight the plain list drops yesterday's new ones.
-    safe(lambda: keep_rows(os.path.join(RAW, "twse_punish", "today.json"),
-                           get_json("https://www.twse.com.tw/rwd/zh/announcement/punish?response=json").get("data") or []))
-    safe(lambda: keep_rows(os.path.join(RAW, "tpex_punish", "today.json"),
-                           ((get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json", "POST").get("tables") or [{}])[0].get("data")) or []))
+    job("twse_punish_today", lambda: keep_rows(os.path.join(RAW, "twse_punish", "today.json"), table(
+        get_json("https://www.twse.com.tw/rwd/zh/announcement/punish?response=json"), "twse_punish")))
+    job("tpex_punish_today", lambda: keep_rows(os.path.join(RAW, "tpex_punish", "today.json"), table(
+        get_json("https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?response=json", "POST"), "tpex_punish")))
 
     # 2) small daily files first: holidays, official lists, issued shares
-    safe(lambda: holidays(today))
-    safe(official)
-    safe(shares)
+    job("holidays", lambda: holidays(today))
+    job("official", official)
+    job("shares", shares)
 
     # 5) daily data per day, newest first so recent days are ready even if backfill stops
     #    px2: [open, close, volume (shares), issued shares (tpex only)]   pe: [PE, PB]
@@ -136,12 +187,19 @@ def main():
         if time.time() - T0 > MAX_SECONDS:
             print("time budget used, continue next run", flush=True)
             break
-        try:
-            one_day(d)
-        except OutOfTime:
+        job(f"day {d}", lambda: one_day(d))
+        if STATUS[f"day {d}"].startswith("fail: out of time"):
             break
-        except Exception as e:
-            print("skip day", d, e, flush=True)
+    done(days)
+
+
+def done(days):
+    """Print one summary line per problem and save the status file selftest reads."""
+    bad = {k: v for k, v in STATUS.items() if v != "ok"}
+    print(f"fetch summary: {len(STATUS) - len(bad)} ok, {len(bad)} failed, last trading day {days[-1] if days else None}")
+    for k, v in bad.items():
+        print(f"   {k}: {v}")
+    save(os.path.join(RAW, "fetch_status.json"), {"time": dt.datetime.now().isoformat(timespec="seconds"), "bad": bad})
 
 
 def keep_rows(path, rows):
@@ -203,42 +261,32 @@ def shares():
 
 
 def one_day(d):
-    """Prices, volume and PE/PB of one trading day (skips files already saved)."""
-    if True:
-        ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
-        p = os.path.join(RAW, "px2_twse", d + ".json")
+    """Prices, volume and PE/PB of one trading day (skips files already saved).
+    An empty reply (data not out yet) saves nothing, so the next run tries again."""
+    ds = f"{d[:4]}/{d[4:6]}/{d[6:]}"
+    stock = lambda rows: [r for r in rows if re.fullmatch(r"\d{4}", r[0])]
+    for mkt, url, method, cols in (
+            ("twse", f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json", "GET", (5, 8, 2, None)),
+            ("tpex", f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={ds}&response=json", "POST", (4, 2, 8, 15))):
+        p = os.path.join(RAW, f"px2_{mkt}", d + ".json")
         if not os.path.exists(p):
-            print("px twse", d, flush=True)
-            j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={d}&type=ALLBUT0999&response=json")
-            tb = next((t for t in j.get("tables", []) if t.get("fields") and t["fields"][0] == "證券代號"), None)
-            out = {r[0]: [num(r[5]), num(r[8]), num(r[2]), None] for r in (tb["data"] if tb else []) if re.fullmatch(r"\d{4}", r[0])}
-            if out:
-                save(p, out)
-                save_names("twse", {r[0]: r[1].strip() for r in tb["data"] if re.fullmatch(r"\d{4}", r[0])})
-        p = os.path.join(RAW, "px2_tpex", d + ".json")
+            print("px", mkt, d, flush=True)
+            j = get_json(url, method)
+            if mkt == "twse":  # MI_INDEX has many tables; the stock table starts with 證券代號
+                j = next((t for t in j.get("tables", []) if (t.get("fields") or [""])[0] == "證券代號"), {})
+            rows = stock(table(j, f"px_{mkt}"))
+            if rows:  # [open, close, volume (shares), issued shares (tpex only)]
+                save(p, {r[0]: [num(r[c]) if c is not None else None for c in cols] for r in rows})
+                save_names(mkt, {r[0]: r[1].strip() for r in rows})
+    for mkt, url, method, cols in (
+            ("twse", f"https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={d}&selectType=ALL&response=json", "GET", (5, 6)),
+            ("tpex", f"https://www.tpex.org.tw/www/zh-tw/afterTrading/peQryDate?date={ds}&response=json", "POST", (2, 6))):
+        p = os.path.join(RAW, f"pe_{mkt}", d + ".json")
         if not os.path.exists(p):
-            print("px tpex", d, flush=True)
-            j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date={ds}&response=json", "POST")
-            rows = ((j.get("tables") or [{}])[0].get("data")) or []
-            out = {r[0]: [num(r[4]), num(r[2]), num(r[8]), num(r[15])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
-            if out:
-                save(p, out)
-                save_names("tpex", {r[0]: r[1].strip() for r in rows if re.fullmatch(r"\d{4}", r[0])})
-        p = os.path.join(RAW, "pe_twse", d + ".json")
-        if not os.path.exists(p):
-            print("pe twse", d, flush=True)
-            j = get_json(f"https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d?date={d}&selectType=ALL&response=json")
-            out = {r[0]: [num(r[5]), num(r[6])] for r in (j.get("data") or []) if re.fullmatch(r"\d{4}", r[0])}
-            if out:
-                save(p, out)
-        p = os.path.join(RAW, "pe_tpex", d + ".json")
-        if not os.path.exists(p):
-            print("pe tpex", d, flush=True)
-            j = get_json(f"https://www.tpex.org.tw/www/zh-tw/afterTrading/peQryDate?date={ds}&response=json", "POST")
-            rows = ((j.get("tables") or [{}])[0].get("data")) or []
-            out = {r[0]: [num(r[2]), num(r[6])] for r in rows if re.fullmatch(r"\d{4}", r[0])}
-            if out:
-                save(p, out)
+            print("pe", mkt, d, flush=True)
+            rows = stock(table(get_json(url, method), f"pe_{mkt}"))
+            if rows:  # [PE, PB]
+                save(p, {r[0]: [num(r[cols[0]]), num(r[cols[1]])] for r in rows})
 
 
 if __name__ == "__main__":

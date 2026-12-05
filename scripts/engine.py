@@ -178,8 +178,17 @@ class Market:
                     punish[(code, roc(r[j[1]]))] = (code, roc(r[j[1]]), r[j[2]], r[j[3]], r[j[4]])
                     names.setdefault(code, re.sub(r"\(.*$", "", r[j[5]]).strip())
         self.notices, self.punish, self.names = notices, list(punish.values()), names
-        self.px = px = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"px2_{mkt}", "*.json"))}
-        self.D = D = sorted(d for d in px if px[d] and d <= last)  # days whose notices are out
+        self.px = px = {os.path.basename(f)[:8]: load(f) or {} for f in glob.glob(os.path.join(RAW, f"px2_{mkt}", "*.json"))}
+        # Day list = the official trading calendar (index history), not "days we have files for":
+        # a missing price day must show up as a gap (NaN), never silently shift the 6-day windows.
+        cal = {any_date(r[0]) for f in glob.glob(os.path.join(RAW, "cal", "*.json")) for r in load(f, [])}
+        first = min((d for d in px if px[d]), default="")
+        self.D = D = sorted(d for d in (cal or set(px)) if first <= d <= last)  # days whose notices are out
+        self.gaps = {"period": sorted({p for c, p, r, m_, per in self.punish if not PERIOD.search(per or "")}),
+                     "px": [d for d in D if not px.get(d)],
+                     "pe": [d for d in D if not os.path.exists(os.path.join(RAW, f"pe_{mkt}", d + ".json"))]}
+        for d in D:
+            px.setdefault(d, {})
         self.idx = idx = {d: i for i, d in enumerate(D)}
         L = self.L = len(D)
         # stocks "S": anyone with a notice or disposal in range, in first-seen order
@@ -564,7 +573,7 @@ class Market:
             run, c10, _ = self.run_of(k, T)
             t1 = self.k1_trigger(k, T) if n3[k] <= 3 else None
             watch[c] = [nm, int(n3[k]), c10, run, sorted(kt.get(c, [])), t1["up"] if t1 else None]
-        return {"date": D[T], "days": L, "first": D[0], "replay": [tp, fp, fn], "clauseCheck": check,
+        return {"date": D[T], "days": L, "first": D[0], "gaps": self.gaps, "replay": [tp, fp, fn], "clauseCheck": check,
                 "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
                 "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": self.stats(),
                 "btFrom": D[30] if L > 30 else None, "watch": watch, "next": nxt, "mkt": round(float(self.mk[T]), 2)}
@@ -691,8 +700,13 @@ def official_check(out):
 
 def build(m):
     """Everything for one market."""
+    t0 = dt.datetime.now()
     M = Market(m)
-    return {"out": M.run(), "series": M.series(), "punish": [(c, p) for c, p, *_ in M.punish], "days": sorted(M.px)}
+    out = M.run()
+    cov = (f"{m}: days {M.D[0]}..{M.D[-1]} ({M.L}), stocks {len(M.codes)}, notices {len(M.notices)}, "
+           f"disposals {len(M.punish)}, price gaps {M.gaps['px'] or 'none'}, PE gaps {M.gaps['pe'] or 'none'}, "
+           f"industry {'ok' if not np.isnan(M.IPB).all() else 'MISSING'}, {(dt.datetime.now() - t0).total_seconds():.1f}s")
+    return {"out": out, "series": M.series(), "punish": [(c, p) for c, p, *_ in M.punish], "days": sorted(M.px), "cov": cov}
 
 
 def main():
@@ -709,6 +723,8 @@ def main():
     for name, obj in (("data.json", out), ("series.json", {m: res[m]["series"] for m in res})):
         with open(os.path.join(ROOT, "docs", name), "wb") as f:
             f.write(orjson.dumps(obj, option=orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY))  # big files: fast writer
+    for m in res:
+        print(res[m]["cov"])  # data coverage: read this first when something looks wrong
     for m in res:
         o = out[m]
         print(m, o["date"], "replay", o["replay"], "hit1", o["hit1"], "trigger", o["trigger"],

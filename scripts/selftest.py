@@ -2,8 +2,11 @@
 - the rule replay no longer matches real disposals,
 - our "1 more time" list differs from the official list for the same day,
 - a stock announced for disposal on the data day is still listed as "1-2 more",
-- the late run finds that today's data never arrived,
+- the late run finds that today's data never arrived, or data is 2+ trading days old,
+- a trading day has no price / PE file (6-day windows would be wrong),
+- the exchange changed a table's columns (fetch refused to save it),
 - docs/data.json is missing something the page needs.
+Each message says where to look first.
 """
 import datetime as dt
 import glob
@@ -34,7 +37,14 @@ for m in ("twse", "tpex"):
     clash = sorted(x["code"] for x in o.get("now", []) if x["code"] in disposed)
     if clash:
         problems.append(f"{m}: {clash} were announced for disposal on {o.get('date')} but are still listed")
+    for kind, files in (("px", "px2"), ("pe", "pe")):
+        if (o.get("gaps") or {}).get(kind):
+            problems.append(f"{m}: no {kind} data for {o['gaps'][kind]} -> check data/raw/{files}_{m}/ and the fetch log")
+    if (o.get("gaps") or {}).get("period"):
+        problems.append(f"{m}: disposal period text not understood on {o['gaps']['period']} -> check PERIOD in engine.py")
     off = d.get("official", {}).get(m, {})
+    if not off.get("fresh"):
+        print(f"warning: {m}: official list is not for {o.get('date')} (date {off.get('officialDate')}), not compared")
     if off.get("fresh") and not off.get("same"):
         problems.append(f"{m}: 1-more list {off.get('mine')} != official {off.get('official')}")
 
@@ -45,7 +55,21 @@ trading = now.weekday() < 5 and today not in engine.HOL
 if trading and now.hour * 60 + now.minute >= 21 * 60 + 30:
     for m in ("twse", "tpex"):
         if d.get(m, {}).get("date") != today:
-            problems.append(f"{m}: data is still {d.get(m, {}).get('date')}, today is {today}")
+            problems.append(f"{m}: data is still {d.get(m, {}).get('date')}, today is {today} -> see fetch summary")
+prev = now.date() - dt.timedelta(days=1)  # last trading day before today
+while prev.weekday() > 4 or prev.strftime("%Y%m%d") in engine.HOL:
+    prev -= dt.timedelta(days=1)
+for m in ("twse", "tpex"):
+    if (d.get(m, {}).get("date") or "") < prev.strftime("%Y%m%d"):
+        problems.append(f"{m}: data is from {d.get(m, {}).get('date')}, older than the last trading day {prev:%Y%m%d}")
+
+# fetch problems: a changed table is an error; a network failure is only a warning (next run retries)
+st = engine.load(os.path.join(ROOT, "data", "raw", "fetch_status.json"), {}) or {}
+for k, v in (st.get("bad") or {}).items():
+    if v.startswith("schema"):
+        problems.append(f"fetch {k}: {v} -> update SCHEMA and column numbers in scripts/fetch.py")
+    else:
+        print(f"warning: fetch {k}: {v}")
 
 if problems:
     print("SELFTEST FAILED")

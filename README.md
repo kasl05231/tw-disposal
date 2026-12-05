@@ -22,3 +22,11 @@
 - 21:30 以後還沒拿到當天資料就報錯
 
 僅供參考，不是買賣建議，請以官方公告為準。
+
+## 出事時先看這裡
+
+1. GitHub → Actions → 失敗的那次 → 看 **fetch data** 最後的 `fetch summary`：哪個資料源失敗、原因。
+2. 看 **run engine** 開頭兩行 coverage：資料期間、缺哪幾天的股價或本益比、產業資料有沒有讀到。
+3. 看 **self check** 的訊息：每一條都寫了「去哪裡查」。
+4. `schema:` 開頭 = 交易所改了表格欄位，fetch 已拒絕存檔；照訊息改 `scripts/fetch.py` 的 `SCHEMA`。
+5. 本機重跑：`python scripts/engine.py && python -m unittest discover -s tests && python scripts/selftest.py`

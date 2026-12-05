@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["scripts/**", ".github/workflows/**"]
+    paths: ["scripts/**", "tests/**", ".github/workflows/**"]
 
 permissions:
   contents: write
@@ -41,7 +41,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A data docs
           git commit -m "data update $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
-          # retry if main moved while this job ran
-          for i in 1 2 3; do git pull --rebase -X theirs && git push && break; sleep 5; done
+          # retry if main moved while this job ran; fail loudly if it never gets pushed
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && exit 0; sleep 5; done
+          echo "::error::push failed 3 times, the site was NOT updated"; exit 1
+      - name: tests (math corners that can go wrong quietly)
+        if: always()
+        run: python -m unittest discover -s tests
       - name: self check (a failure sends an email)
+        if: always()
         run: python scripts/selftest.py
