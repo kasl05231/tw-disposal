@@ -1,7 +1,7 @@
 """Tests for the places where the forecast can quietly go wrong.
 They check rules that must hold on all data (today's and future), not fixed counts.
 Run: python -m unittest discover -s tests -v"""
-import glob, json, os, re, sys, tempfile, unittest
+import contextlib, glob, io, json, os, re, sys, tempfile, unittest
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -160,7 +160,8 @@ class FetchGuards(unittest.TestCase):
         reply = {"fields": ["證券代號", "證券名稱", "收盤價", "殖利率(%)", "股利年度", "殖利率", "股價淨值比"],
                  "data": [["2330", "x", "1", "1", "1", "20", "5"]]}
         fetch.get_json = lambda url, method="GET", tries=4: reply if "BWIBBU" in url else {}
-        fetch.job("t", lambda: fetch.one_day("20261204"))
+        with contextlib.redirect_stdout(io.StringIO()):  # the expected "!!" lines would confuse a log reader
+            fetch.job("t", lambda: fetch.one_day("20261204"))
         self.assertTrue(fetch.STATUS["t"].startswith("schema: pe_twse"), fetch.STATUS["t"])
         self.assertFalse(os.path.exists(os.path.join(fetch.RAW, "pe_twse", "20261204.json")))
 
@@ -168,7 +169,8 @@ class FetchGuards(unittest.TestCase):
         fetch.RAW = tempfile.mkdtemp()
         p = os.path.join(fetch.RAW, "twse_notice", "202612.json")
         fetch.save(p, [["1", "2330"], ["2", "2317"]])
-        fetch.save_rows(p, [], "twse_notice")
+        with contextlib.redirect_stdout(io.StringIO()):
+            fetch.save_rows(p, [], "twse_notice")
         with open(p, encoding="utf-8") as f:
             self.assertEqual(len(json.load(f)), 2)
 
