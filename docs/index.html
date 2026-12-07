@@ -149,6 +149,43 @@ details[open]>.row::after{transform:rotate(45deg)}
 .rt .ok{color:var(--green)}.rt .pt{color:var(--orange)}.rt .no{color:var(--sub)}
 footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;line-height:1.6}
 </style>
+<style>
+/* Newspaper look: newsprint paper, black ink, ruled lines, serif headlines, no cards or pills */
+:root{
+--bg:light-dark(#f6f3ea,#151412);--card:transparent;--fill:transparent;
+--ink:light-dark(#161513,#ece7da);--sub:light-dark(#5d5a52,#a6a092);--sep:light-dark(#cfc9bb,#3a3731);
+--rule:light-dark(#161513,#ece7da);--blue:light-dark(#1b365d,#9fb8db);
+--red:light-dark(#b3141d,#ff6b5e);--green:light-dark(#1f6b33,#5fc27a);--orange:light-dark(#9a4a00,#e0a050)}
+body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+h1,h2,h3,.nm,.wl h2,.tabs button,.pr{font-family:"Noto Serif TC","Source Han Serif TC","Songti TC","PMingLiU","MingLiU",serif}
+header{padding:28px 0 0;text-align:left}
+
+header h1{font-size:clamp(30px,8vw,44px);font-weight:900;letter-spacing:.02em}
+.meta{border-top:1px solid var(--rule);border-bottom:3px double var(--rule);margin-top:10px;padding:6px 0 10px;font-size:13px}
+.meta a,.detail a,.trend,.pop a,.more,.add button,.lnk{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.group{background:none;border-radius:0;border-top:2px solid var(--rule);border-bottom:1px solid var(--rule)}
+.row,.wr,.li,.add,.hd,.more,.pick,.sact,.cl,.rt td,.rt th{border-top:1px solid var(--sep)}
+.row::after{border-color:var(--ink);width:6px;height:6px;border-width:0 1.5px 1.5px 0}
+.nm{font-size:19px;font-weight:700}
+.pr{font-weight:700}
+.rp{background:none;border-radius:0;padding:0;color:var(--red);font-weight:700}
+.rp::before{content:"▲ "}
+.tag,.chip,.cst{background:none!important;border-radius:0;border:1px solid var(--sep);padding:0 5px}
+.chip.on{box-shadow:none;border-color:var(--red);background:none}
+.cst.ok{border-color:var(--red)}.cst.pv{border-color:var(--orange)}
+.stale{border-radius:0;border:1px solid var(--red);background:none}
+.tabs{background:none;border-radius:0;padding:0;margin:32px 0 0;border-bottom:1px solid var(--rule);gap:18px;justify-content:flex-start}
+.tabs button{flex:0 0 auto;font-size:17px;font-weight:700;color:var(--sub);border-radius:0;padding:6px 0;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button[aria-selected=true]{background:none;box-shadow:none;color:var(--ink);border-bottom-color:var(--ink)}
+.pane.on{animation:none}
+.add input,.try input{border-radius:0;background:none;border:1px solid var(--sep);border-bottom:1px solid var(--ink)}
+.add input:focus,.try input:focus{box-shadow:none;outline:2px solid var(--blue);outline-offset:1px}
+.sbox{background:none;border-radius:0;padding:12px 0;border-top:0}
+.pop{background:var(--bg);border-radius:0;border:1px solid var(--rule);box-shadow:4px 4px 0 var(--sep);animation:none}
+.wl h2{font-size:22px;border-bottom:2px solid var(--rule);padding-bottom:4px}
+.note{font-size:13px}
+footer{border-top:3px double var(--rule);margin-top:40px}
+</style>
 <section class="wrap">
   <div class="tabs" role="tablist">
     <button role="tab" id="t2" aria-controls="p2" aria-selected="true" tabindex="0" data-p="p2">差 2 次</button>
@@ -176,7 +213,7 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
 
 <script>
 {
-const UI='aa1706f4'; // page version: a hash of this file, written by scripts/engine.py
+const UI='321338d7'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
