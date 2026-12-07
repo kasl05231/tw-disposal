@@ -146,7 +146,7 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
 
 <script>
 {
-const UI='65455b85'; // page version: a hash of this file, written by scripts/engine.py
+const UI='828b3876'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -175,7 +175,9 @@ function render(J){
   // data.json is never cached but this page can be (10 min, or longer in a home-screen app).
   // If the data says the page has a newer version, load it once with a new address.
   if(J.ui&&J.ui!==UI){let k=''; try{k=sessionStorage.getItem('tw-ui');sessionStorage.setItem('tw-ui',J.ui);}catch(e){}
-    if(k!==J.ui){location.replace(location.pathname+'?v='+J.ui+location.hash);return;}}
+    // reload once; never again if this address already asked for that version (no loops)
+    if(k!==J.ui&&!location.search.includes('v='+J.ui)){location.replace(location.pathname+'?v='+J.ui+location.hash);return;}}
+  else if(/[?&]v=/.test(location.search)) history.replaceState(null,'',location.pathname+location.hash);  // tidy the address
   $('#ver').textContent=`介面 ${UI} · 資料 ${J.generated}`;
   const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
@@ -362,7 +364,7 @@ function watchlist(J){
 }
 
 // ---- small price chart when pointing at "看走勢" (tap on phones) ----
-let SER=null; const ser=()=>SER||(SER=fetch('series.json',{cache:'no-store'}).then(r=>{if(!r.ok) throw new Error(r.status); return r.json();}).catch(e=>{SER=null; throw e;}));
+let SER=null; const ser=()=>SER||(SER=fetch('series.json?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok) throw new Error(r.status); return r.json();}).catch(e=>{SER=null; throw e;}));
 const pop=document.createElement('div'); pop.className='pop'; pop.hidden=true; document.body.appendChild(pop);
 function place(a){const r=a.getBoundingClientRect(), w=pop.offsetWidth, h=pop.offsetHeight;
   let x=Math.min(Math.max(12,r.left),innerWidth-w-12), y=r.bottom+8; if(y+h>innerHeight-12) y=Math.max(12,r.top-h-8);
@@ -414,7 +416,7 @@ TB.forEach((b,i)=>{b.addEventListener('click',()=>pick(b));
     if(k!=null){e.preventDefault(); pick(TB[(k+TB.length)%TB.length],true);}});});
 // Esc closes the trend chart
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){pop.hidden=true;pop.dataset.for='';}});
-fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(render).catch(e=>{$('#dateline').textContent='資料載入失敗';console.error(e);});
+fetch('data.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.json()).then(render).catch(e=>{$('#dateline').textContent='資料載入失敗';console.error(e);});
 }
 // The push test was removed: drop any service worker a phone kept from it
 if(navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});
