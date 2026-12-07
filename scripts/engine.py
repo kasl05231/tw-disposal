@@ -11,24 +11,37 @@ import orjson
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, "data", "raw")
 NEW_RULE = "20260810"  # disposal period was shortened from this day
-# thresholds from the official rules, checked against past notices
+# Numbers from the official rules (TWSE: 公布或通知注意交易資訊暨處置作業要點第四條異常標準之
+# 詳細數據及除外情形, arts 2-7; TPEx: the same-named TPEx rules, arts 2-7; both as of 2026-08-03).
+# 1: hi = 6-day % over this; mid (+ price gap >= diff) also counts; mid_ge: TPEx says "達…以上" (>=).
+#    Must be 20+ points from both the market and the same-industry average.
+#    Industry test skipped if the industry has < 5 stocks or PE is negative / >= pe_ind.
+# 2: (days, % over, points from market and industry); low5 = TPEx thresholds when close < 5;
+#    ex1 = if clause 1 was noticed in 30 days: 6-day % must be over ex1[0] and ex1[1]+ points
+#    from the market or industry average, else clause 2 doesn't apply.
+# 3: 6-day % over k34 (+20 points rule) and volume 5x the 60-day average and 4x above the
+#    market's average multiple; not if turnover < k3min[0] % or volume < k3min[1] lots.
+# 4: 6-day % over k34 (+20 points) and turnover >= k4t % (TPEx: over, k4gt) and k4mkt points
+#    above the market average.
+# 6: PE negative, or >= k6pe and over 2x market PE; PB >= k6pb and over 2x market PB;
+#    turnover >= k6t % and volume >= k6lots; PB >= k6x times the industry PB.
+#    Market and industry PE/PB are "weighted by issued shares"; wt = which reading (see below).
+#    The broker / big-investor alternative of item 4 can't be seen in public data.
+# small: TPEx companies under NT$80M capital (< 8M shares at NT$10) skip all market /
+#    industry comparisons (and the clause-3/6 volume floors).
+# exr: column of the ex-rights table to measure moves from; priv: leave private-placement
+#    shares out of turnover (TWSE share count includes them; TPEx's already doesn't).
 CFG = {
-    "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5,
-                 k4t=10, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w="value", k6mkt=False,
-                 small=0, exr=10, priv=True),
-    "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5,
-                 k4t=5, k6pe=65, k6pb=4, k6t=5, k6lots=2000, k6x=2, k6w="shares", k6mkt=True,
-                 small=8_000_000, exr=4, priv=False)}
-# clause 6 also needs PB >= k6x times the industry PB.
-# TWSE: 4x the market-value-weighted industry PB (matches every past notice).
-# TPEx (rule art. 7): PB 2x its industry PB weighted by shares (matches the multiples printed
-# in its notices) and 2x the market PB; volume >= 2,000 lots. Companies under NT$80M capital
-# (< 8M shares at NT$10) skip the volume and the market / industry tests. The rule also has
-# "PE >= 65 and 2x the market PE"; our market PE doesn't match theirs, so that part is left out.
-# exr: column of the ex-rights table to measure moves from (best fit to past notices).
-# priv: leave private-placement shares out of turnover (fits TWSE; TPEx's share count already does).
-# Clauses 3/4: comparing with the market's volume / turnover didn't match past notices
-# (it dropped real ones), so only the stock's own numbers are checked.
+    "twse": dict(hi=32, mid=25, mid_ge=False, diff=50, pe_ind=60,
+                 k2=[(30, 100, 85), (60, 130, 110), (90, 160, 135)], low5=None, ex1=(25, 20),
+                 k34=25, k3m=5, k3mkt=4, k3min=(0.1, 500), k4t=10, k4gt=False, k4mkt=5,
+                 k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, small=0, exr=10, priv=True,
+                 wt=dict(ipb="cap", mpb="mean", mpe="cap")),
+    "tpex": dict(hi=30, mid=23, mid_ge=True, diff=40, pe_ind=65,
+                 k2=[(30, 100, 80), (60, 140, 80), (90, 160, 80)], low5=[120, 180, 240], ex1=(27, 15),
+                 k34=27, k3m=5, k3mkt=4, k3min=(1, 300), k4t=5, k4gt=True, k4mkt=3,
+                 k6pe=65, k6pb=4, k6t=5, k6lots=2000, k6x=2, small=8_000_000, exr=4, priv=False,
+                 wt=dict(ipb="mean", mpb="mean", mpe="cap"))}
 CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
       "十一": 11, "十二": 12, "十三": 13, "十四": 14}
 RULES = [None, "連續3日第1款", "連續5日", "10日內6次", "30日內12次"]
@@ -263,23 +276,26 @@ class Market:
         gid = {g: n for n, g in enumerate(sorted(set(ind.values())))}
         G = np.array([gid.get(ind.get(c), -1) for c in codes])
         self.IPB = np.full((N, L + 1), nan)
-        self.MPB = np.full(L, nan)
+        self.MPB, self.MPE = np.full(L, nan), np.full(L, nan)
         with np.errstate(all="ignore"):
             for i in range(L):
-                pb, mv = self.PB[:, i], C[:, i] * SH[:, i]
-                ok = (G >= 0) & (pb > 0)
-                if cfg["k6w"] == "value":  # total market value / total book value
-                    ok &= mv > 0
-                    top, den = (np.bincount(G[ok], w, len(gid)) for w in (mv[ok], mv[ok] / pb[ok]))
-                else:  # average weighted by shares
-                    sh = SH[:, i]
-                    ok &= sh > 0
-                    top, den = np.bincount(G[ok], pb[ok] * sh[ok], len(gid)), np.bincount(G[ok], sh[ok], len(gid))
-                v = np.where(den > 0, top / np.where(den > 0, den, 1), nan)
+                # "weighted by issued shares" (依發行單位數加權) has two readings; the rule gives no formula:
+                #   "mean": sum(ratio x shares) / sum(shares)
+                #   "cap":  sum(price x shares) / sum(book or earnings x shares) = total value / total book
+                # cfg "wt" picks the reading that matches past official notices (see clauseCheck).
+                pb, pe, sh = self.PB[:, i], self.PE[:, i], SH[:, i]
+                mv = C[:, i] * sh
+
+                def wavg(x, ok, how, grp=None):
+                    a, b = (mv, mv / x) if how == "cap" else (x * sh, sh)
+                    if grp is None:
+                        return a[ok].sum() / b[ok].sum() if ok.any() else nan
+                    top, den = np.bincount(grp[ok], a[ok], len(gid)), np.bincount(grp[ok], b[ok], len(gid))
+                    return np.where(den > 0, top / np.where(den > 0, den, 1), nan)
+                v = wavg(pb, (G >= 0) & (pb > 0) & (mv > 0), cfg["wt"]["ipb"], G)
                 self.IPB[G >= 0, i] = v[G[G >= 0]]
-                # whole-market PB, weighted by shares (TPEx compares with 2x this)
-                okb = (pb > 0) & (SH[:, i] > 0)
-                self.MPB[i] = (pb[okb] * SH[okb, i]).sum() / SH[okb, i].sum() if okb.any() else nan
+                self.MPB[i] = wavg(pb, (pb > 0) & (mv > 0), cfg["wt"]["mpb"])
+                self.MPE[i] = wavg(pe, (pe > 0) & (mv > 0), cfg["wt"]["mpe"])
         # notice / disposal flags
         def flags(pick, txt=lambda t: True):
             m = np.zeros((N, L), bool)
@@ -301,6 +317,25 @@ class Market:
         for c, p, *_ in self.punish:
             if p in idx:
                 self.PUB[row[c], idx[p]] = True
+        # disposals whose reason was clause 2 only (clause-2 exception 4). The disposal notice gives
+        # the rule (3 / 5 in a row, 6 in 10, 12 in 30 days), not the clauses, so we look at the
+        # notices in that many days up to the disposal (after the previous disposal): all clause 2 only?
+        # This is an estimate: the exchange's own counting can differ.
+        k18 = {}
+        for c, d, ks, t in notices:
+            if d in idx:
+                k18.setdefault((row[c], idx[d]), set()).update(k for k in ks if 1 <= k <= 8)
+        self.ONLY2 = np.zeros((N, L), bool)
+        prev = {}
+        for c, p, why, *_ in sorted(self.punish, key=lambda q: q[1]):
+            if p not in idx:
+                continue
+            r_, p_ = row[c], idx[p]
+            w = 30 if re.search("三十|30", why) else 10 if re.search("十|10", why) else 5 if re.search("五|5", why) else 3
+            lo = max(p_ - w + 1, prev.get(r_, -1) + 1, 0)
+            got = set().union(*[k18.get((r_, j), set()) for j in range(lo, p_ + 1)])
+            self.ONLY2[r_, p_] = got == {2}
+            prev[r_] = p_
         ar = np.arange(L)
         self.lastle = np.maximum.accumulate(np.where(self.PUB, ar, -1), axis=1)  # last disposal day <= t
         self.cs1 = np.concatenate([np.zeros((N, 1), int), np.cumsum(self.K1, axis=1)], axis=1)
@@ -322,7 +357,10 @@ class Market:
             # over the same 6 days. Tomorrow is unknown, so we use the 5 known days (tomorrow = 0).
             self.mk = np.zeros(L)     # market average of the 5-day raw % ending each day
             self.IM = np.full((N, L), nan)  # same, for each stock's industry (needs 5+ stocks)
-            self.mk6 = np.zeros(L)    # cut 5-day + today's raw % (clauses 2-4)
+            self.M6, self.I6 = np.full(L, nan), np.full((N, L), nan)  # full 6-day averages (known days)
+            self.mmult, self.mturn = np.full(L, nan), np.full(L, nan)  # clause 3 / 4 market averages
+            self.MR = {w: np.full(L, nan) for w, *_ in cfg["k2"]}       # clause 2 market average return
+            self.IR = {w: np.full((N, L), nan) for w, *_ in cfg["k2"]}  # ... and industry average
             for i in range(L):
                 ks = self.keys[i]
                 if i >= 5:
@@ -334,10 +372,31 @@ class Market:
                     cnt = np.bincount(G[ks][ok & g], None, len(gid))
                     v = np.where(cnt >= 5, tot / np.maximum(cnt, 1), nan)
                     self.IM[G >= 0, i] = v[G[G >= 0]]
-                if i >= 1:
-                    s6 = S5[ks, i - 1] + RP[ks, i]
-                    s6 = s6[~np.isnan(s6)]
-                    self.mk6[i] = seqsum(s6) / len(s6) if len(s6) else 0
+                    s6 = sm + RP[ks, i - 5]  # 6 days i-5..i, for clauses 2-4 on days already known
+                    ok = ~np.isnan(s6)
+                    self.M6[i] = s6[ok].mean() if ok.any() else nan
+                    tot, cnt = np.bincount(G[ks][ok & g], s6[ok & g], len(gid)), np.bincount(G[ks][ok & g], None, len(gid))
+                    v = np.where(cnt >= 5, tot / np.maximum(cnt, 1), nan)
+                    self.I6[G >= 0, i] = v[G[G >= 0]]
+                # clause 2: w-day returns (adjusted for ex-rights) averaged over market and industry
+                for w, *_ in cfg["k2"]:
+                    if i - w + 1 < 0:
+                        continue
+                    R = (C[ks, i] / C[ks, i - w + 1] * self.CF[ks, i] / self.CF[ks, i - w + 1] - 1) * 100
+                    ok = ~np.isnan(R)
+                    self.MR[w][i] = R[ok].mean() if ok.any() else nan
+                    g = ok & (G[ks] >= 0)
+                    tot, cnt = np.bincount(G[ks][g], R[g], len(gid)), np.bincount(G[ks][g], None, len(gid))
+                    v = np.where(cnt >= 5, tot / np.maximum(cnt, 1), nan)
+                    self.IR[w][G >= 0, i] = v[G[G >= 0]]
+                # clause 3: average volume multiple; clause 4: average turnover (plain mean of all stocks)
+                vv, sh = V[ks, i], SH[ks, i]
+                v59 = self.vol59(ks, np.full(len(ks), i))
+                okm = (vv > 0) & (v59 > 0)
+                self.mmult[i] = (vv[okm] / ((v59[okm] + vv[okm]) / 60)).mean() if okm.any() else nan
+                okt = (vv >= 0) & (sh > 0)
+                self.mturn[i] = (vv[okt] / sh[okt] * 100).mean() if okt.any() else nan
+
 
     # ---- lookups (index L = tomorrow; out of range -> NaN / default) ----
     def at(self, M, r, j):
@@ -352,6 +411,9 @@ class Market:
             return a[j] if 0 <= j < self.L else default
         j = np.asarray(j)
         return np.where((j >= 0) & (j < self.L), a[np.clip(j, 0, self.L - 1)], default)
+
+    def kn(self, i):  # day i if its data is known, else the latest known day (for tomorrow)
+        return np.minimum(i, self.L - 1)
 
     def vol59(self, r, i):
         """Volume of the 59 days before day i (NaN unless all 59 days have data)."""
@@ -370,79 +432,136 @@ class Market:
         with np.errstate(all="ignore"):
             return self.at(self.S5, r, i - 1) + tr2((P / prev - 1) * 100)
 
-    def big(self, r, i, P):
+    def small(self, r, i):  # TPEx company under NT$80M capital: market / industry tests don't apply
+        with np.errstate(invalid="ignore"):
+            return self.sh(r, i) < self.cfg["small"]
+
+    def apart(self, r, i, X, mk, im, d):
+        """X is d+ points from the market average mk and (if it applies) the industry average im.
+        Industry test skipped: < 5 stocks in the industry, or PE negative / >= pe_ind (day i-1)."""
+        pe = self.at(self.PE, r, i - 1)
+        no_ind = np.isnan(im) | ((self.at(self.HASPE, r, i - 1) == 1) & (np.isnan(pe) | (pe >= self.cfg["pe_ind"])))
+        with np.errstate(invalid="ignore"):
+            return self.small(r, i) | ((np.abs(X - mk) >= d) & (no_ind | (np.abs(X - im) >= d)))
+
+    def avg6(self, r, i):
+        """Market and industry 6-day averages for day i: exact when day i is known,
+        else (tomorrow) the 5 known days with tomorrow = 0."""
+        if isinstance(i, (int, np.integer)) and i >= self.L:
+            return self.day(self.mk, i - 1, 0), self.at(self.IM, r, i - 1)
+        i = np.asarray(i)
+        fut = i >= self.L
+        return (np.where(fut, self.day(self.mk, i - 1, 0), self.day(self.M6, self.kn(i), nan)),
+                np.where(fut, self.at(self.IM, r, i - 1), self.at(self.I6, r, self.kn(i))))
+
+    def big(self, r, i, P):  # clauses 3/4: 6-day % over k34 and 20+ points from market and industry
         s = self.s6(r, i, P)
         with np.errstate(invalid="ignore"):
-            return (np.abs(s) > self.cfg["k34"]) & (np.abs(s - self.day(self.mk6, i - 1, 0)) >= 20)
+            return (np.abs(s) > self.cfg["k34"]) & self.apart(r, i, s, *self.avg6(r, i), 20)
 
     # ---- clauses: arrays of rows r, days i, closes P, volumes V -> bool ----
+    # Market / industry averages: the same day when known (history), else the latest known day
+    # (tomorrow's averages can't be known in advance, which is why trigger prices are estimates).
+    # Clause 1 always uses the 5 known days + tomorrow = 0 (it is only used to forecast, and the
+    # trigger check measures that forecast). Clauses 2-4 use exact averages on known days.
     def k1(self, r, t, P):
-        """Clause 1 on day t+1 at close P: 6-day move, price gap, and 20+ points away from both
-        the market and the same-industry average. The industry test is skipped when the
-        industry has under 5 stocks, or the stock has a loss / very high PE (rule exceptions)."""
+        """Clause 1 on day t+1 at close P (rule art. 2)."""
         c = self.cfg
         with np.errstate(all="ignore"):
             S = self.at(self.S5, r, t) + tr2((P / self.at(self.PREV, r, t + 1) - 1) * 100)
             a = np.abs(S)
-            ok = (a > c["hi"]) | ((a > c["mid"]) & (np.abs(P - self.at(self.C, r, t - 4)) >= c["diff"]))
-            im, pe = self.at(self.IM, r, t), self.at(self.PE, r, t)
-            no_ind = np.isnan(im) | ((self.at(self.HASPE, r, t) == 1) & (np.isnan(pe) | (pe >= c["k6pe"])))
-            return (P >= 5) & ok & (np.abs(S - self.day(self.mk, t, 0)) >= 20) & (no_ind | (np.abs(S - im) >= 20))
+            mid = (a >= c["mid"]) if c["mid_ge"] else (a > c["mid"])
+            ok = (a > c["hi"]) | (mid & (np.abs(P - self.at(self.C, r, t - 4)) >= c["diff"]))
+            return (P >= 5) & ok & self.apart(r, t + 1, S, self.day(self.mk, t, 0), self.at(self.IM, r, t), 20)
 
     def k2(self, r, i, P, V=None):
+        """Clause 2 (rule art. 3): long-window rise, far above market and industry, up day."""
         c = self.cfg
         prev = self.at(self.PREV, r, i)
         with np.errstate(all="ignore"):
             hit = np.zeros(np.broadcast(r, i, P).shape, bool)
-            for w, th in c["k2"]:  # price moves adjusted for dividends / rights in between
-                hit |= (P / self.at(self.C, r, i - w + 1) * self.at(self.CF, r, i) / self.at(self.CF, r, i - w + 1) - 1) * 100 > th
+            for n, (w, th, d) in enumerate(c["k2"]):  # moves adjusted for dividends / rights in between
+                R = (P / self.at(self.C, r, i - w + 1) * self.at(self.CF, r, i) / self.at(self.CF, r, i - w + 1) - 1) * 100
+                th = np.where(P < 5, c["low5"][n], th) if c["low5"] else th
+                hit |= (R > th) & self.apart(r, i, R, self.day(self.MR[w], self.kn(i), nan), self.at(self.IR[w], r, self.kn(i)), d)
+            # exception: clause 1 noticed in the last 30 days and the 6-day move isn't big enough
+            # clause 1 noticed in the 30 days up to and including day i (for tomorrow: the 29 known days)
             lo = np.clip(np.asarray(i) - 29, 0, self.L)
-            k1 = self.cs1[r, np.clip(i, 0, self.L)] - self.cs1[r, lo] > 0  # clause 1 in the last 30 days
+            k1 = self.cs1[r, np.clip(np.asarray(i) + 1, 0, self.L)] - self.cs1[r, lo] > 0
             s = self.s6(r, i, P)
-            bad = k1 & ~((s > 25) & (s - self.day(self.mk6, i - 1, 0) >= 20))
-            return (P > prev) & (P >= 5) & hit & ~bad
+            e0, e1 = c["ex1"]
+            mk, im = self.avg6(r, i)
+            pe = self.at(self.PE, r, i - 1)
+            ind = ~np.isnan(im) & ~((self.at(self.HASPE, r, i - 1) == 1) & (np.isnan(pe) | (pe >= c["pe_ind"])))
+            far = self.small(r, i) | (np.abs(s - mk) >= e1) | (ind & (np.abs(s - im) >= e1))
+            # exception: last disposal in 60 days was for clause 2 only, and the 6-day move is small
+            far5 = self.small(r, i) | (np.abs(s - mk) >= 5) | (ind & (np.abs(s - im) >= 5))
+            last = self.lastle[r, np.maximum(self.kn(np.asarray(i) - 1), 0)]  # disposals before today
+            d2 = (last >= 0) & (np.asarray(i) - last < 60) & self.ONLY2[r, np.maximum(last, 0)]
+            return (P > prev) & hit & ~(k1 & ~((s > e0) & far)) & ~(d2 & ~((s > 10) & far5))
 
     def k3(self, r, i, P, V):
+        """Clause 3 (rule art. 4): big 6-day move and volume 5x its 60-day average, 4x above the market's."""
         c = self.cfg
-        v59 = self.vol59(r, i)
+        v59, sh, small = self.vol59(r, i), self.sh(r, i), self.small(r, i)
         with np.errstate(all="ignore"):
             mult = V / ((v59 + V) / 60)
-            return (V > 0) & (v59 > 0) & self.big(r, i, P) & (mult >= c["k3m"])
+            enough = (V / sh * 100 >= c["k3min"][0]) & (small | (V >= c["k3min"][1] * 1000))
+            mkt = small | (mult - self.day(self.mmult, self.kn(i), nan) >= c["k3mkt"])
+            return (V > 0) & (v59 > 0) & enough & self.big(r, i, P) & (mult >= c["k3m"]) & mkt
 
     def k4(self, r, i, P, V):
+        """Clause 4 (rule art. 5): big 6-day move and high turnover, well above the market's."""
         c = self.cfg
-        sh = self.sh(r, i)
+        sh, small = self.sh(r, i), self.small(r, i)
         with np.errstate(all="ignore"):
             t = V / sh * 100
-            return (V > 0) & (sh > 0) & self.big(r, i, P) & (t >= c["k4t"])
+            mkt = small | (t - self.day(self.mturn, self.kn(i), nan) >= c["k4mkt"])
+            floor = (t > c["k4t"]) if c["k4gt"] else (t >= c["k4t"])
+            return (V > 0) & (sh > 0) & self.big(r, i, P) & floor & mkt
 
     def k6(self, r, i, P, V):
-        """Clause 6: high PE (or loss), high PB, PB far above its industry, enough turnover.
-        The other path (one big buyer/seller or broker) can't be seen in public data."""
+        """Clause 6 (rule art. 7), the industry-PB path. The broker / big-investor path can't be seen."""
         c = self.cfg
         c0 = self.at(self.C, r, i - 1)
         has = self.at(self.HASPE, r, i - 1) == 1
         with np.errstate(all="ignore"):
             pe, pb = self.at(self.PE, r, i - 1) * P / c0, self.at(self.PB, r, i - 1) * P / c0
-            sh, ip = self.sh(r, i), self.at(self.IPB, r, i - 1)
-            small = sh < c["small"]  # small company: no volume / market / industry tests
-            mpb = self.day(self.MPB, i - 1, nan)
-            mkt = (not c["k6mkt"]) | small | np.isnan(mpb) | (pb > 2 * mpb)
-            return has & (c0 > 0) & ~np.isnan(pb) & (V > 0) & (np.isnan(pe) | (pe >= c["k6pe"])) & \
-                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (small | (V >= c["k6lots"] * 1000)) & \
-                mkt & (small | np.isnan(ip) | (pb >= c["k6x"] * ip))
+            sh, ip, small = self.sh(r, i), self.at(self.IPB, r, i - 1), self.small(r, i)
+            mpe, mpb = self.day(self.MPE, i - 1, nan), self.day(self.MPB, i - 1, nan)
+            pe_ok = np.isnan(pe) | ((pe >= c["k6pe"]) & (small | np.isnan(mpe) | (pe > 2 * mpe)))
+            pb_ok = (pb >= c["k6pb"]) & (small | np.isnan(mpb) | (pb > 2 * mpb))
+            vol_ok = (sh > 0) & (V / sh * 100 >= c["k6t"]) & (small | (V >= c["k6lots"] * 1000))
+            return has & (c0 > 0) & ~np.isnan(pb) & (V > 0) & pe_ok & pb_ok & vol_ok & \
+                (small | (pb >= c["k6x"] * ip))  # industry unknown -> can't say it fires (NaN = False)
+        # Small TPEx companies skip the industry comparison by the rule, so item 4 is taken as met.
 
     def need_vol(self, k, r, i):
-        c, sh = self.cfg, float(self.at(self.SH, r, i - 1))
-        if k == 3:
-            v59 = float(self.vol59(r, i))
-            m = c["k3m"]
-            return m * v59 / (60 - m) if v59 and not math.isnan(v59) else None
+        """Smallest volume (shares) that meets clause 3, 4 or 6 on day i."""
+        c, sh = self.cfg, float(self.sh(r, i))
         if math.isnan(sh):
             return None
+        small = sh < c["small"]
+        if k == 3:
+            v59 = float(self.vol59(r, i))
+            m = c["k3m"] if small else max(c["k3m"], float(self.day(self.mmult, self.kn(i), nan)) + c["k3mkt"])
+            if not v59 or math.isnan(v59) or math.isnan(m) or m >= 60:
+                return None
+            return max(m * v59 / (60 - m), c["k3min"][0] / 100 * sh, 0 if small else c["k3min"][1] * 1000)
         if k == 4:
-            return c["k4t"] / 100 * sh
-        return c["k6t"] / 100 * sh if sh < c["small"] else max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
+            t = c["k4t"] if small else max(c["k4t"], float(self.day(self.mturn, self.kn(i), nan)) + c["k4mkt"])
+            if math.isnan(t):
+                return None
+            v = t / 100 * sh
+            return v + 1 if c["k4gt"] and t == c["k4t"] else v  # "over 5%": one share more
+        return c["k6t"] / 100 * sh if small else max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
+
+    def seven_days(self, rule, k, T, n, last):
+        """Disposal is 7 days (not 5) only when it comes from "clause 1 three days in a row" or
+        "five days in a row" AND a clause-13 (day-trade) notice falls in the counting days
+        (TWSE and TPEx rule art. 6, as of 2026-08-10). 10-in-6 / 30-in-12 stay 5 days."""
+        w = {"連續3日第1款": 3, "連續5日": 5}.get(rule)
+        return bool(w) and bool(self.K13[k, max(last + 1, T + n - w + 1):T + 1].any())
 
     # ---- rules: which rule fires, and how many more clause-1 days are needed ----
     def cnt(self, cs, lo, hi):  # flags in days lo..hi (lo clipped at 0), per row
@@ -589,8 +708,7 @@ class Market:
             if n not in (1, 2):
                 continue
             run, c10, last = self.run_of(k, T)
-            w = {"連續3日第1款": 3, "連續5日": 5, "10日內6次": 10, "30日內12次": 30}[rule]
-            d7 = bool(self.K13[k, max(last + 1, T + n - w + 1):T + 1].any())  # day-trade notice -> 7-day disposal
+            d7 = self.seven_days(rule, k, T, n, last)
             t1 = self.k1_trigger(k, T)
             x = {"code": c, "name": self.names.get(c, ""), "n": n, "rule": rule, "run": run, "c10": c10, "d7": d7,
                  "kt": sorted(kt.get(c, [])), "why": why.get(c, [])}
@@ -620,7 +738,7 @@ class Market:
             pe = float(self.PE[k, T]) if self.HASPE[k, T] and not math.isnan(self.PE[k, T]) else None
             x["basis"] = {"s5": None if math.isnan(self.S5[k, T]) else round(float(self.S5[k, T]), 2),
                           "mk": round(float(self.mk[T]), 2), "im": None if im is None else round(im, 2),
-                          "ind": im is not None and not (self.HASPE[k, T] and (pe is None or pe >= self.cfg["k6pe"])),
+                          "ind": im is not None and not (self.HASPE[k, T] and (pe is None or pe >= self.cfg["pe_ind"])),
                           "c4": None if math.isnan(self.C[k, T - 4]) else float(self.C[k, T - 4])}
             # if put on notice on the forecast day and disposed: start next trading day, 5 days (7 with clause 13)
             fday = next_trading(D[T])

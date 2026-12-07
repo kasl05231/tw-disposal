@@ -128,6 +128,11 @@ details[open]>.row::after{transform:rotate(45deg)}
 .li small{display:block;font-size:12px;color:var(--sub)}
 .more{display:block;width:100%;font:inherit;font-size:15px;color:var(--blue);background:none;border:0;border-top:.5px solid var(--sep);padding:13px;cursor:pointer}
 .note{font-size:13px;color:var(--sub);margin:10px 4px 0;line-height:1.5}
+.rt{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
+.rt td,.rt th{padding:9px 12px;border-top:.5px solid var(--line,rgba(128,128,128,.25));text-align:left;vertical-align:top}
+.rt tr:first-child td,.rt tr:first-child th{border-top:0}
+.rt th{white-space:nowrap;font-weight:600}
+.rt .ok{color:var(--green)}.rt .pt{color:var(--orange)}.rt .no{color:var(--sub)}
 footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;line-height:1.6}
 </style>
 <section class="wrap">
@@ -139,14 +144,25 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
   <div class="pane on" id="p2" role="tabpanel" aria-labelledby="t2"><div class="group" id="l2"></div><p class="note">還要再被列注意 2 次才會處置（連續型要連兩天；10 日 6 次、30 日 12 次是再累計兩次）。點一下看下一個交易日的價量條件。</p></div>
   <div class="pane" id="p3" role="tabpanel" aria-labelledby="t3"><div class="group" id="l3"></div></div>
   <div class="pane" id="p4" role="tabpanel" aria-labelledby="t4"><div class="group" id="l4"></div><p class="note" id="n4"></p>
-    <div class="group" id="l5" style="margin-top:16px"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p></div>
+    <div class="group" id="l5" style="margin-top:16px"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p>
+    <h3 class="note" style="font-size:15px;color:inherit;margin-top:22px">和官方規則的對照</h3>
+    <div class="group" style="margin-top:8px"><table class="rt">
+      <tr><th>① 6 日漲跌</th><td><span class="ok">照條文算</span>：門檻、價差、比全市場與同類股、收盤未滿 5 元不適用、上櫃小公司（資本額未滿 8 千萬）不比市場與同類股。明天的大盤／同類股漲跌未知，先當 0。</td></tr>
+      <tr><th>② 長期漲幅</th><td><span class="pt">大致照條文</span>：30／60／90 日門檻、比全市場與同類股、收盤高於參考價、上櫃收盤未滿 5 元用較高門檻、30 日內有①的除外。「60 日內只因②被處置」的除外是估算：處置公告只寫規則、沒寫款別，用處置前那幾天的注意公告推斷。</td></tr>
+      <tr><th>③ 量暴增</th><td><span class="ok">照條文算</span>：6 日漲跌、成交量達 60 日均量 5 倍以上，且這個倍數比全市場平均倍數高 4 以上、週轉率／張數下限。</td></tr>
+      <tr><th>④ 週轉率</th><td><span class="ok">照條文算</span>：6 日漲跌、週轉率門檻（上市 10% 以上、上櫃超過 5%）且比全市場平均高（上市 5、上櫃 3 個百分點）。</td></tr>
+      <tr><th>⑥ 本益比</th><td><span class="pt">部分</span>：本益比、淨值比、週轉率、張數、比產業淨值比這條路照條文算；「券商或大戶買賣超過 1 億」這條路看不到。條文只寫「依發行單位數加權」，沒寫公式，我們選和歷史公告最吻合的算法。</td></tr>
+      <tr><th>⑤ ⑦ ⑧</th><td><span class="no">算不到</span>：券商集中、融資券、TDR 溢價，要看當天交易明細，公開資料沒有。</td></tr>
+      <tr><th>處置規則</th><td><span class="ok">照條文算</span>：連 3 日①、連 5 日、10 日 6 次、30 日 12 次；處置 5 個營業日，只有「連 3 日①／連 5 日」且期間內有⑬當沖注意才是 7 個營業日。</td></tr>
+    </table></div>
+    <p class="note">②③④ 的全市場、同類股平均：過去的日子用當天實際數字；預估明天時用最新已知數字。依據：證交所、櫃買中心「公布或通知注意交易資訊暨處置作業要點」第四條異常標準之詳細數據（115.08.03）及第六條。每天用過去 9 個月的官方公告逐款核對（含漏判、誤判數）。</p></div>
 </section>
 
-<footer class="wrap"><span id="ver"></span><br>資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>觸發價照官方規則推算（第五款、大戶買賣看不到）；僅供參考，不是買賣建議，請以官方公告為準</footer>
+<footer class="wrap"><span id="ver"></span><br>資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>觸發價照官方條文推算（⑤⑦⑧、⑥ 的券商／大戶買賣看不到，見「歷史統計」）；僅供參考，不是買賣建議，請以官方公告為準</footer>
 
 <script>
 {
-const UI='b80060f5'; // page version: a hash of this file, written by scripts/engine.py
+const UI='4a2d8cad'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -227,7 +243,7 @@ function render(J){
   const TH={twse:[32,25,50],tpex:[30,23,40]};
   const sg=v=>v==null?'—':(v>0?'+':'')+v.toFixed(2)+'%';
   const basisTxt=x=>{const b=x.basis, t=TH[x.m]; if(!b||b.s5==null) return '';
-    return `<br><b class="h">第 1 款估算依據</b><br>近 5 日累積 ${sg(b.s5)}（每天漲跌幅截到小數 2 位再加總）；全市場同期平均 ${sg(b.mk)}${b.im!=null?`、同類股 ${sg(b.im)}${b.ind?'':'（本檔本益比為負或過高，依規定不比同類股）'}`:'（同類股不到 5 檔，不比）'}；價差基準 ${md(W.date)} 往前第 4 個交易日收盤 ${f2(b.c4)}。門檻：6 日累積超過 ${t[0]}%（或超過 ${t[1]}% 且價差 ≥ ${t[2]} 元），且與全市場、同類股平均都差 20 個百分點以上。明天大盤、同類股的漲跌不知道，先當 0 算。收盤後可到 <a href="${x.m==='twse'?'https://www.twse.com.tw/zh/announcement/notice.html':'https://www.tpex.org.tw/zh-tw/announce/market/attention.html'}" target="_blank" rel="noopener">${x.m==='twse'?'證交所':'櫃買'}注意股公告</a> 核對。`;};
+    return `<br><b class="h">第 1 款估算依據</b><br>近 5 日累積 ${sg(b.s5)}（每天漲跌幅截到小數 2 位再加總）；全市場同期平均 ${sg(b.mk)}${b.im!=null?`、同類股 ${sg(b.im)}${b.ind?'':'（本檔本益比為負或過高，依規定不比同類股）'}`:'（同類股不到 5 檔，不比）'}；價差基準 ${md(W.date)} 往前第 4 個交易日收盤 ${f2(b.c4)}。門檻：6 日累積超過 ${t[0]}%（或${x.m==='tpex'?'達':'超過'} ${t[1]}%${x.m==='tpex'?' 以上':''} 且價差 ≥ ${t[2]} 元），且與全市場、同類股平均都差 20 個百分點以上。明天大盤、同類股的漲跌不知道，先當 0 算。收盤後可到 <a href="${x.m==='twse'?'https://www.twse.com.tw/zh/announcement/notice.html':'https://www.tpex.org.tw/zh-tw/announce/market/attention.html'}" target="_blank" rel="noopener">${x.m==='twse'?'證交所':'櫃買'}注意股公告</a> 核對。`;};
   // the four disposal rules: [key, name, goal]
   const RULES=[['A','連 3 日第 1 款',3],['B','連 5 日',5],['C','10 日內 6 次',6],['D','30 日內 12 次',12]];
   const RKEY={'連續3日第1款':'A','連續5日':'B','10日內6次':'C','30日內12次':'D'};
@@ -256,9 +272,9 @@ function render(J){
     <div class="detail">
       <div class="chips">${RULES.map(([q,nm,g])=>{const v=x.prog?.[q]; return `<span class="chip${q===k?' on':''}">${nm} ${v==null?'資料不足':v+'/'+g}</span>`;}).join('')}</div>
       <p class="needs">${need(x)}</p>
-      <b class="h">價量條件（下個交易日，估算）</b><br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}${x.rule!=='連續3日第1款'?'<br>⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。':''}${basisTxt(x)}
+      <b class="h">價量條件（下個交易日，估算）</b><br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}${x.rule!=='連續3日第1款'?'<br>⑤ 券商集中、⑦ 融資券、⑧ TDR、⑥ 的券商／大戶買賣那條路，要看當天交易，事先算不出來。':''}${basisTxt(x)}
       <br><b class="h">近期官方注意</b><br>${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('、'):'近 30 個交易日沒有'}${(x.why||[]).length?`<br>${md(W.date)} 原因：${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')}（${esc(r)}）`).join('；')}`:''}
-      <br><b class="h">處置日期</b><br>${x.curDisp?`本次官方處置：${md(x.curDisp.start)}～${md(x.curDisp.end)}，<b>${md(x.curDisp.out)} 出關</b>（以官方公告為準）。<br>可能再次達標：`:''}${!w?'資料不足':x.curDisp&&w.overlap?`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告，會和本次處置期間重疊，後續處置安排待公告；在新公告前，出關日以上面的官方日期為準。`:`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告：${md(w.start)}～${md(w.end)} 處置（${x.d7?7:5} 個營業日），${md(w.out)} 出關。依交易日曆預估，颱風停市等臨時休市會往後延。`}${x.d7&&!(x.curDisp&&w&&w.overlap)?'計算期間內有第 13 款（當沖）注意，所以若處置是 7 個營業日。':''}
+      <br><b class="h">處置日期</b><br>${x.curDisp?`本次官方處置：${md(x.curDisp.start)}～${md(x.curDisp.end)}，<b>${md(x.curDisp.out)} 出關</b>（以官方公告為準）。<br>可能再次達標：`:''}${!w?'資料不足':x.curDisp&&w.overlap?`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告，會和本次處置期間重疊，後續處置安排待公告；在新公告前，出關日以上面的官方日期為準。`:`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告：${md(w.start)}～${md(w.end)} 處置（${x.d7?7:5} 個營業日），${md(w.out)} 出關。依交易日曆預估，颱風停市等臨時休市會往後延。`}${x.d7&&!(x.curDisp&&w&&w.overlap)?'這次是「連續 3 日第 1 款／連續 5 日」，且計算期間內有第 13 款（當沖）注意，依規定處置 7 個營業日。':''}
       ${x.hn?`<br><b class="h">歷史命中率</b><br>${x.p}%：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。`:''}
       <br><a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
       <div class="try"><label for="p${id}">試算收盤</label><input id="p${id}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${id}"></span></div></div>

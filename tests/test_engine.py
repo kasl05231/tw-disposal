@@ -123,21 +123,124 @@ class TpexClause6(unittest.TestCase):
         NT$80M capital, which skip the volume, market and industry tests."""
         M = market("tpex")
         k, i = M.row[M.S[0]], M.L - 1
-        saved = {n: getattr(M, n).copy() for n in ("C", "PE", "PB", "HASPE", "SH", "IPB", "MPB")}
+        saved = {n: getattr(M, n).copy() for n in ("C", "PE", "PB", "HASPE", "SH", "IPB", "MPB", "MPE")}
         try:
             M.C[k, i - 1], M.PE[k, i - 1], M.PB[k, i - 1], M.HASPE[k, i - 1] = 100.0, 80.0, 6.0, True
-            M.IPB[k, i - 1], M.MPB[i - 1] = 2.0, 2.0
+            M.IPB[k, i - 1], M.MPB[i - 1], M.MPE[i - 1] = 2.0, 2.0, 30.0
             M.SH[k, i - 1:i + 1] = 30_000_000  # big company: 5% turnover = 1,500 lots, so 2,000 lots rules
             got = [bool(M.k6(k, i, np.float64(100.0), np.float64(v))) for v in (1_999_000, 2_000_000)]
             self.assertEqual(got, [False, True])
             self.assertEqual(round(M.need_vol(6, k, i) / 1000), 2000)
             M.SH[k, i - 1:i + 1] = 4_000_000  # small company: only the 5% turnover (200 lots)
-            M.IPB[k, i - 1], M.MPB[i - 1] = 10.0, 10.0  # industry / market tests don't apply
+            M.IPB[k, i - 1], M.MPB[i - 1], M.MPE[i - 1] = 10.0, 10.0, 100.0  # market / industry tests don't apply
             self.assertTrue(bool(M.k6(k, i, np.float64(100.0), np.float64(200_000))))
             self.assertEqual(round(M.need_vol(6, k, i) / 1000), 200)
         finally:
             for n, v in saved.items():
                 setattr(M, n, v)
+
+
+class RuleText(unittest.TestCase):
+    """Edge cases written straight from the rule text (TWSE / TPEx 異常標準之詳細數據, art. 2-7;
+    作業要點 art. 6). Each test sets a few numbers by hand and puts them back after."""
+
+    def keep(self, M, names):
+        saved = {n: getattr(M, n).copy() for n in names}
+        self.addCleanup(lambda: [setattr(M, n, v) for n, v in saved.items()])
+
+    def k1_at(self, mkt, s5, sh=50_000_000, mk=0.0):
+        """Clause 1 for tomorrow at close 110 (from 100: +10%), with 5-day sum s5, price gap 50."""
+        M = market(mkt)
+        k, t = M.row[M.S[0]], M.L - 1
+        self.keep(M, ("S5", "PREV", "C", "IM", "mk", "SH"))
+        M.S5[k, t], M.PREV[k, t + 1], M.C[k, t - 4], M.IM[k, t], M.mk[t] = s5, 100.0, 60.0, np.nan, mk
+        M.SH[k, t - 1:] = sh  # also column L (tomorrow), which small() reads
+        return bool(M.k1(k, t, np.float64(110.0)))
+
+    def test_clause1_middle_step_is_over_25_twse_and_23_or_more_tpex(self):
+        # TWSE: "超過百分之二十五" (over 25); TPEx: "達百分之二十三以上" (23 or more)
+        self.assertEqual([self.k1_at("twse", 15.0), self.k1_at("twse", 15.01)], [False, True])
+        self.assertEqual([self.k1_at("tpex", 12.99), self.k1_at("tpex", 13.0)], [False, True])
+
+    def test_clause1_needs_20_points_from_market_except_small_tpex_company(self):
+        # 23% vs a market average of 10%: only 13 points apart -> no notice ...
+        self.assertFalse(self.k1_at("tpex", 13.0, mk=10.0))
+        # ... unless the company is under NT$80M capital (no market / industry comparison)
+        self.assertTrue(self.k1_at("tpex", 13.0, sh=7_000_000, mk=10.0))
+
+    def test_clause3_volume_multiple_must_be_4_above_market(self):
+        M = market("twse")
+        i = M.L - 1
+        ks = M.keys[i]
+        v59, sh = M.vol59(ks, np.full(len(ks), i)), M.sh(ks, i)
+        ok = np.nonzero((v59 > 0) & (sh > 0) & (v59 / 59 * 6 >= 0.001 * sh) & (v59 / 59 * 6 >= 500_000))[0]
+        self.assertTrue(len(ok), "no stock with 60 days of volume")
+        k = ks[ok[0]]
+        V = float(v59[ok[0]]) / 59 * 6  # about 6x the daily average
+        mult = V / ((float(v59[ok[0]]) + V) / 60)
+        self.keep(M, ("mmult",))
+        M.big = lambda r, i_, P: True  # only test the volume part here
+        self.addCleanup(lambda: delattr(M, "big"))
+        got = []
+        for gap in (3.99, 4.01):
+            M.mmult[i] = mult - gap
+            got.append(bool(M.k3(k, i, np.float64(M.C[k, i]), np.float64(V))))
+        self.assertEqual(got, [False, True])
+
+    def k2_at(self, mkt, P, start, clause1_today=False):
+        """Clause 2 on the latest known day: close P, close 30 days back = start, flat market,
+        no industry comparison, nothing else in the way."""
+        M = market(mkt)
+        k, i = M.row[M.S[0]], M.L - 1
+        self.keep(M, ("C", "CF", "PREV", "S5", "cs1", "lastle", "SH"))
+        keep_mr = {w: (M.MR[w].copy(), M.IR[w].copy()) for w in M.MR}
+        self.addCleanup(lambda: [(M.MR.__setitem__(w, a), M.IR.__setitem__(w, b)) for w, (a, b) in keep_mr.items()])
+        M.CF[k] = 1.0
+        M.C[k, i - 89:i - 28], M.C[k, i - 29] = 1e9, start  # 60 / 90-day windows: no rise
+        M.PREV[k, i], M.S5[k, i - 1] = P / 1.1, 0.0  # today +10%, 6-day +10%
+        M.SH[k, i - 1:] = 50_000_000
+        for w in M.MR:
+            M.MR[w][i], M.IR[w][k, i] = 0.0, np.nan
+        M.cs1[k], M.lastle[k] = 0, -1
+        if clause1_today:
+            M.cs1[k, i + 1:] = 1
+        return bool(M.k2(k, i, np.float64(P)))
+
+    def test_clause2_thresholds_and_tpex_under_5(self):
+        # TPEx: 30-day rise over 100%, or over 120% when the close is under 5
+        self.assertTrue(self.k2_at("tpex", 5.0, 2.45))    # +104%
+        self.assertFalse(self.k2_at("tpex", 4.9, 2.25))   # +118% < 120
+        self.assertTrue(self.k2_at("tpex", 4.9, 2.2))     # +123%
+        self.assertTrue(self.k2_at("twse", 4.9, 2.4))     # TWSE has no under-5 rule: +104%
+
+    def test_clause2_not_if_clause1_noticed_and_6_day_move_small(self):
+        # exception 3: clause 1 noticed within 30 days (today counts) and 6-day move not over 25 / 27
+        self.assertFalse(self.k2_at("twse", 5.0, 2.45, clause1_today=True))
+        self.assertFalse(self.k2_at("tpex", 5.0, 2.45, clause1_today=True))
+
+    def test_tpex_clause4_turnover_must_be_over_5(self):
+        M = market("tpex")
+        k, i = M.row[M.S[0]], M.L - 1
+        self.keep(M, ("SH", "mturn"))
+        M.SH[k, i - 1:] = 10_000_000
+        M.mturn[i] = 1.0
+        M.big = lambda r, i_, P: True  # only the turnover part
+        self.addCleanup(lambda: delattr(M, "big"))
+        got = [bool(M.k4(k, i, np.float64(M.C[k, i]), np.float64(v))) for v in (500_000, 500_001)]
+        self.assertEqual(got, [False, True])  # 5.00% is not "over 5%"
+
+    def test_seven_day_disposal_only_for_the_in_a_row_rules(self):
+        """A clause-13 notice in the counting days makes it 7 days only for '連續3日第1款' and
+        '連續5日'; '10日內6次' and '30日內12次' stay 5 days (作業要點 art. 6)."""
+        M = market("twse")
+        k, T = M.row[M.S[0]], M.L - 1
+        self.keep(M, ("K13",))
+        M.K13[k] = False
+        M.K13[k, T] = True
+        got = {r: M.seven_days(r, k, T, 1, -1) for r in ("連續3日第1款", "連續5日", "10日內6次", "30日內12次")}
+        self.assertEqual(got, {"連續3日第1款": True, "連續5日": True, "10日內6次": False, "30日內12次": False})
+        M.K13[k, T] = False
+        self.assertFalse(M.seven_days("連續5日", k, T, 1, -1))
 
 
 class RollingWindow(unittest.TestCase):
