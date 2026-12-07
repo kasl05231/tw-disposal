@@ -22,11 +22,21 @@ import engine  # noqa: E402  (holiday list and file helpers)
 problems = []
 d = json.load(open(os.path.join(ROOT, "docs", "data.json"), encoding="utf-8"))
 
+if "verify" not in d:
+    problems.append("data.json has no 'verify' (last trading day check)")
+# today's list must be in the archive (data/forecast/v2/<next day>.json), as published
+nx = (d.get("twse") or {}).get("next")
+if nx and not os.path.exists(os.path.join(ROOT, "data", "forecast", "v2", nx + ".json")):
+    problems.append(f"forecast archive for {nx} is missing -> check archive() in engine.py")
+
 for m in ("twse", "tpex"):
     o = d.get(m) or {}
     for key in ("date", "replay", "now", "cur", "watch", "bt", "stats", "clauseCheck"):
         if key not in o:
             problems.append(f"{m}: data.json has no '{key}'")
+    nost = [x["code"] for x in o.get("now", []) if set(x.get("st") or {}) < {"5", "7", "8"}]
+    if nost:
+        problems.append(f"{m}: no per-clause state for {nost[:5]} -> check clause_state in engine.py")
     tp, fp, fn = o.get("replay", [0, 0, 0])
     if tp + fn and tp / (tp + fn) < 0.99:
         problems.append(f"{m}: rule replay found only {tp}/{tp + fn} real disposals")

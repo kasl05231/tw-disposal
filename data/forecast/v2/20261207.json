@@ -1,0 +1,53 @@
+[
+{
+"published": "2026-12-05 00:29",
+"target": "20261207",
+"dataDate": {
+"twse": "20261204",
+"tpex": "20261204"
+},
+"list": [
+{
+"m": "twse",
+"code": "4576",
+"name": "大銀微系統",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6213",
+"name": "聯茂",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6272",
+"name": "驊陞",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8466",
+"name": "美吉吉-KY",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3105",
+"name": "穩懋",
+"n": 1,
+"rule": "",
+"inDisp": false
+}
+],
+"legacy": true
+}
+]

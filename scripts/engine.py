@@ -556,6 +556,45 @@ class Market:
             return v + 1 if c["k4gt"] and t == c["k4t"] else v  # "over 5%": one share more
         return c["k6t"] / 100 * sh if small else max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
 
+    def clause_state(self, k, T, rule, x):
+        """Why a clause can't be estimated for the next day: {clause: [state, reason]}.
+        state: "na" = rule doesn't apply, "nd" = data missing, "unk" = can't be known in advance,
+        "note" = estimate shown, with a condition. Clauses not listed are estimated from the
+        price runs in x (the page shows "met at price", "price ok, volume needed" or "not met")."""
+        i, st = T + 1, {}
+        if x.get("lu") is None:
+            st["1"] = ["nd", "沒有今天的收盤價"]
+        elif math.isnan(self.S5[k, T]):
+            st["1"] = ["nd", "近 6 日股價資料不足"]
+        elif x["lu"] < 5:
+            st["1"] = ["na", "漲停價也未滿 5 元，第 1 款不適用"]
+        elif x["close"] < 5:
+            st["1"] = ["note", "收盤要 ≥ 5 元，第 1 款才適用"]
+        if rule == "連續3日第1款":
+            for q in "2345678":
+                st[q] = ["na", "這條規則只算第 1 款"]
+            return st
+        if math.isnan(self.at(self.C, k, i - 30 + 1)):
+            st["2"] = ["nd", "沒有 30 個交易日前的收盤價"]
+        sh = float(self.sh(k, i))
+        v59 = float(self.vol59(k, i))
+        if math.isnan(sh):
+            for q in "346":
+                st[q] = ["nd", "沒有股本資料，算不出週轉率"]
+        elif math.isnan(v59) or not v59:
+            st["3"] = ["nd", "近 60 日成交量資料不足"]
+        if "3" not in st and math.isnan(self.day(self.mmult, self.kn(i), nan)):
+            st["3"] = ["nd", "沒有全市場的量能平均"]
+        if "4" not in st and math.isnan(self.day(self.mturn, self.kn(i), nan)):
+            st["4"] = ["nd", "沒有全市場的週轉率平均"]
+        if "6" not in st and (not self.pe_day[T] or not self.HASPE[k, T] or math.isnan(self.PB[k, T])):
+            st["6"] = ["nd", "沒有今天的本益比／淨值比資料"]
+        st["5"] = ["unk", "要看當天券商買賣明細"]
+        st["7"] = ["unk", "要用融資融券資料，本站沒有抓"]
+        nm = x.get("name") or ""
+        st["8"] = ["unk", "要看存託憑證溢折價"] if nm.endswith("-DR") else ["na", "只適用存託憑證（TDR）"]
+        return st
+
     def seven_days(self, rule, k, T, n, last):
         """Disposal is 7 days (not 5) only when it comes from "clause 1 three days in a row" or
         "five days in a row" AND a clause-13 (day-trade) notice falls in the counting days
@@ -714,6 +753,8 @@ class Market:
                  "kt": sorted(kt.get(c, [])), "why": why.get(c, [])}
             x.update({**{q: t1[q] for q in ("close", "up", "dn", "req", "lu", "ld")}, "lt5": t1["close"] < 5}
                      if t1 else {"close": None if math.isnan(self.C[k, T]) else float(self.C[k, T])})
+            if not t1 and x["close"]:  # limit prices are still known without clause-1 history
+                _, x["lu"], x["ld"] = grid(x["close"])
             # other clauses for the next day
             c0 = float(self.C[k, T])
             x["r"] = runs(c0, lambda g: self.k1(k, T, g))  # exact passing closes, clause 1
@@ -726,6 +767,7 @@ class Market:
                     up, dn = price_range(c0, fq)
                     x["k"][str(q)] = {"up": up, "dn": dn, "lots": round(v / 1000), "r": runs(c0, fq)}
             x["k"]["6y"] = bool(self.ACT[6][k, T])
+            x["st"] = self.clause_state(k, T, rule, x)
             x["prog"] = self.progress(k, T)
             # official notices in the last 30 trading days: [day, [clauses]]
             hist = {}
@@ -881,12 +923,15 @@ def mwu_p(a, b):
     return round(math.erfc(abs(z) / math.sqrt(2)), 4)
 
 
-def forward_track(out, res):
-    """Save today's 1-more list; score earlier saved lists against what really happened next day."""
-    fdir = os.path.join(ROOT, "data", "forecast")
+def forward_track(out, res, fdir=None):
+    """Save today's 1-more list (once per data day: a rerun never changes it);
+    score earlier saved lists against what really happened next day."""
+    fdir = fdir or os.path.join(ROOT, "data", "forecast")
     os.makedirs(fdir, exist_ok=True)
-    with open(os.path.join(fdir, out["twse"]["date"] + ".json"), "w", encoding="utf-8") as f:
-        json.dump({m: sorted(x["code"] for x in out[m]["now"] if x["n"] == 1) for m in res}, f, ensure_ascii=False)
+    f0 = os.path.join(fdir, out["twse"]["date"] + ".json")
+    if not os.path.exists(f0) and out["twse"]["date"] == out["tpex"]["date"]:  # both markets on the same day
+        with open(f0, "w", encoding="utf-8") as f:
+            json.dump({m: sorted(x["code"] for x in out[m]["now"] if x["n"] == 1) for m in res}, f, ensure_ascii=False)
     actual = {}
     for m in res.values():
         for code, pub in m["punish"]:
@@ -901,6 +946,57 @@ def forward_track(out, res):
             rows.append({"date": d, "next": nd, "n": len(codes), "hit": sum(c in actual.get(nd, set()) for c in codes),
                          "missed": sorted(actual.get(nd, set()) - set(codes))})
     return rows
+
+
+def archive(out, vdir=None):
+    """Keep every published candidate list, by the trading day it is for (data/forecast/v2/<day>.json).
+    A new version is added only when the list changes, so reruns never rewrite what was published.
+    (If the checks fail, the workflow throws away data/forecast, so only published versions stay.)"""
+    vdir = vdir or os.path.join(ROOT, "data", "forecast", "v2")
+    os.makedirs(vdir, exist_ok=True)
+    if out["twse"]["date"] != out["tpex"]["date"]:  # one market's data is late: don't file a mixed list
+        return None
+    target = out["twse"]["next"]
+    lst = [{"m": m, "code": x["code"], "name": x["name"], "n": x["n"], "rule": x["rule"],
+            "inDisp": bool(x.get("inDisp"))} for m in ("twse", "tpex") for x in out[m]["now"]]
+    lst.sort(key=lambda y: (y["n"], y["m"], y["code"]))
+    path = os.path.join(vdir, target + ".json")
+    vers = load(path, []) or []
+    if not vers or vers[-1]["list"] != lst:
+        vers.append({"published": out["generated"], "target": target,
+                     "dataDate": {m: out[m]["date"] for m in ("twse", "tpex")}, "list": lst})
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(vers, f, ensure_ascii=False, indent=0)
+        os.replace(tmp, path)
+    return vers
+
+
+def verify(out, res, vdir=None):
+    """Last trading day's check: the list published for it vs the official disposals that day.
+    Uses the newest target day whose disposals are already known in both markets."""
+    vdir = vdir or os.path.join(ROOT, "data", "forecast", "v2")
+    known = min(out[m]["date"] for m in ("twse", "tpex"))
+    files = sorted(f for f in glob.glob(os.path.join(vdir, "*.json")) if os.path.basename(f)[:8] <= known)
+    if not files:
+        return None
+    vers = load(files[-1], [])
+    if not vers:
+        return None
+    target, last = vers[-1]["target"], vers[-1]
+    pub = {(m, c) for m in res for c, p in res[m]["punish"] if p == target}
+    rows = []
+    for y in last["list"]:
+        if y["n"] != 1:
+            continue
+        hit = (y["m"], y["code"]) in pub
+        rows.append({**y, "res": "hit" if hit else "inDisp" if y["inDisp"] else "miss"})
+    n2 = {(y["m"], y["code"]) for y in last["list"] if y["n"] == 2}
+    names = {(m, c): (out[m]["watch"].get(c) or [""])[0] for m, c in pub}
+    missed = [{"m": m, "code": c, "name": names[(m, c)], "was2": (m, c) in n2}
+              for m, c in sorted(pub) if not any(r["m"] == m and r["code"] == c for r in rows)]
+    return {"target": target, "versions": [[v["published"], sum(y["n"] == 1 for y in v["list"])] for v in vers],
+            "dataDate": last["dataDate"], "rows": rows, "missed": missed, "legacy": bool(last.get("legacy"))}
 
 
 def official_check(out):
@@ -955,6 +1051,8 @@ def main():
     out["official"] = official_check(out)
     out["ui"] = stamp_ui()
     out["forward"] = forward_track(out, res)
+    archive(out)
+    out["verify"] = verify(out, res)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     for name, obj in (("data.json", out), ("series.json", {m: res[m]["series"] for m in res})):
         with open(os.path.join(ROOT, "docs", name), "wb") as f:

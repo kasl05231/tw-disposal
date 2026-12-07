@@ -243,6 +243,69 @@ class RuleText(unittest.TestCase):
         self.assertFalse(M.seven_days("連續5日", k, T, 1, -1))
 
 
+class ClauseState(unittest.TestCase):
+    """Each card says per clause: met / price ok, volume needed / not met / no data / n/a / unknown."""
+
+    def test_under_5_is_not_applicable_and_unknowns_are_marked(self):
+        M = market("twse")
+        k, T = M.row[M.S[0]], M.L - 1
+        st = M.clause_state(k, T, "10日內6次", {"name": "測試", "close": 1.74, "lu": 1.91, "ld": 1.57})
+        self.assertEqual(st["1"][0], "na")             # limit-up still under 5
+        self.assertEqual((st["5"][0], st["7"][0]), ("unk", "unk"))
+        self.assertEqual(st["8"][0], "na")             # not a TDR
+        st = M.clause_state(k, T, "10日內6次", {"name": "測試", "close": 4.8, "lu": 5.28, "ld": 4.32})
+        self.assertEqual(st["1"][0], "note")           # closes of 5+ count
+        st = M.clause_state(k, T, "連續3日第1款", {"name": "測試", "close": 50, "lu": 55, "ld": 45})
+        self.assertTrue(all(st[q][0] == "na" for q in "2345678"))
+
+    def test_missing_shares_is_no_data_not_not_met(self):
+        M = market("twse")
+        k, T = M.row[M.S[0]], M.L - 1
+        saved = M.SH.copy()
+        self.addCleanup(lambda: setattr(M, "SH", saved))
+        M.SH[k, T:] = np.nan
+        st = M.clause_state(k, T, "10日內6次", {"name": "測試", "close": 50, "lu": 55, "ld": 45})
+        self.assertEqual([st[q][0] for q in "346"], ["nd", "nd", "nd"])
+
+    def test_page_never_says_only_5_and_7_left(self):
+        page = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
+        self.assertNotIn("只剩 ⑤⑦", page)
+        for label in ("價格符合即成立", "價格符合，待確認量能", "依目前資料估算不符合", "資料不足", "不適用", "無法事先判定"):
+            self.assertIn(label, page)
+
+
+class Archive(unittest.TestCase):
+    """Published lists are kept as they were: a rerun with the same list adds nothing,
+    a changed list adds a new version, old versions never change."""
+
+    def out(self, codes, when):
+        now = [{"code": c, "name": c, "n": 1, "rule": "連續5日"} for c in codes]
+        return {"generated": when, "twse": {"date": "20261204", "next": "20261207", "now": now, "watch": {}},
+                "tpex": {"date": "20261204", "next": "20261207", "now": [], "watch": {}}}
+
+    def test_rerun_keeps_published_versions(self):
+        with tempfile.TemporaryDirectory() as d:
+            v1 = e.archive(self.out(["2330"], "2026-12-04 20:17"), d)
+            again = e.archive(self.out(["2330"], "2026-12-04 21:47"), d)
+            self.assertEqual(again, v1)  # same list: nothing added, first time kept
+            v2 = e.archive(self.out(["2330", "3105"], "2026-12-04 21:47"), d)
+            self.assertEqual(len(v2), 2)
+            self.assertEqual(v2[0], v1[0])
+            self.assertEqual(v2[0]["published"], "2026-12-04 20:17")
+
+    def test_verify_marks_hit_miss_and_missed(self):
+        with tempfile.TemporaryDirectory() as d:
+            e.archive(self.out(["2330", "2317"], "2026-12-04 20:17"), d)
+            o = self.out([], "x")
+            o["twse"]["date"] = o["tpex"]["date"] = "20261207"
+            o["twse"]["watch"] = {"1101": ["台泥"]}
+            res = {"twse": {"punish": [("2330", "20261207"), ("1101", "20261207")]}, "tpex": {"punish": []}}
+            v = e.verify(o, res, d)
+            got = {r["code"]: r["res"] for r in v["rows"]}
+            self.assertEqual(got, {"2330": "hit", "2317": "miss"})
+            self.assertEqual([m["code"] for m in v["missed"]], ["1101"])
+
+
 class RollingWindow(unittest.TestCase):
     def test_old_notices_leave_the_10_day_window(self):
         """4 notices in 10 days: two more notices reach 6 only if they come soon enough.

@@ -1,0 +1,61 @@
+[
+{
+"published": "2026-12-04 12:02",
+"target": "20261204",
+"dataDate": {
+"twse": "20261203",
+"tpex": "20261203"
+},
+"list": [
+{
+"m": "twse",
+"code": "2367",
+"name": "燿華",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8996",
+"name": "高力",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3441",
+"name": "聯一光",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3491",
+"name": "昇達科",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "4533",
+"name": "協易機",
+"n": 1,
+"rule": "",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6870",
+"name": "騰雲",
+"n": 1,
+"rule": "",
+"inDisp": false
+}
+],
+"legacy": true
+}
+]
