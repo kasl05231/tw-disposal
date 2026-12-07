@@ -269,7 +269,7 @@ class ClauseState(unittest.TestCase):
 
     def test_page_never_says_only_5_and_7_left(self):
         page = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
-        self.assertNotIn("只剩 ⑤⑦", page)
+        self.assertNotIn("只剩 ⑤⑦", page)  # say per clause instead
         for label in ("'成立'", "'待量'", "'不符'", "'缺資料'", "'不適用'", "'無法預判'"):
             self.assertIn(label, page)
 
