@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>處置股試算</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="處置預測">
 <meta name="description" content="每日自動更新：下一個交易日可能被處置的台股和觸發價">
 <style>
 /* Calm, one-glance layout: one main list, everything else behind tabs */
@@ -120,6 +124,25 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
   <div class="pane" id="p5"><div class="group" id="l5"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p></div>
 </section>
 
+<style>
+.pbtn{font:inherit;font-size:15px;font-weight:600;color:#fff;background:var(--blue);border:0;border-radius:980px;padding:7px 16px;min-height:36px;cursor:pointer}
+#pushcode{padding:4px 16px 16px;font-size:13px;color:var(--sub);line-height:1.6}
+#pushcode textarea{width:100%;height:76px;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:var(--fill);border:0;border-radius:10px;padding:8px;resize:none}
+#pushcode ol{margin:6px 0 0;padding-left:20px}
+</style>
+<section class="wrap" id="push" hidden style="margin-top:24px">
+  <div class="group">
+    <div class="li"><div>更新通知<small id="pushst">每個交易日網站更新好時，iPhone 跳通知</small></div><button id="pushbtn" class="pbtn">開啟</button></div>
+    <div id="pushcode" hidden>
+      <textarea id="pushtxt" readonly></textarea>
+      <button id="pushcopy" class="pbtn" style="margin-top:8px">複製設定碼</button>
+      <ol><li>打開 github.com/kasl05231/tw-disposal → Settings</li>
+        <li>Secrets and variables → Actions → New repository secret</li>
+        <li>Name 填 <b>PUSH_CONFIG</b>，Secret 貼上設定碼 → Add secret</li>
+        <li>有好幾支手機：每支的設定碼各一行，貼在同一個 secret</li></ol>
+    </div>
+  </div>
+</section>
 <footer class="wrap">資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>觸發價照官方規則推算（第五款、大戶買賣看不到）；僅供參考，不是買賣建議，請以官方公告為準</footer>
 
 <script>
@@ -324,6 +347,37 @@ document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));}));
 fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(render).catch(e=>{$('#dateline').textContent='資料載入失敗';console.error(e);});
 }
+// Daily "updated" push. No server: the phone makes its own key pair, and the
+// code it shows (subscription + private key) goes into the GitHub secret PUSH_CONFIG.
+(function(){
+  if(!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  const g=id=>document.getElementById(id), st=g('pushst'), btn=g('pushbtn');
+  g('push').hidden=false;
+  const home=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  if(!home && /iPhone|iPad/.test(navigator.userAgent)){st.textContent='先按 Safari 的「分享 → 加入主畫面」，再從主畫面打開';btn.hidden=true;return;}
+  if(!('PushManager' in window)||!window.crypto||!crypto.subtle){st.textContent='這個瀏覽器不能收通知（iPhone 要 iOS 16.4 以上）';btn.hidden=true;return;}
+  let on=false; try{on=localStorage.getItem('tw-disposal-push')==='1';}catch(e){}
+  if(on&&Notification.permission==='granted'){st.textContent='已開啟 ✓（換手機或收不到時再按一次）';btn.textContent='重設';}
+  const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  btn.onclick=async()=>{
+    try{
+      if(await Notification.requestPermission()!=='granted'){st.textContent='沒有允許通知：到 設定 → 通知 → 處置預測 打開';return;}
+      const reg=await navigator.serviceWorker.ready, old=await reg.pushManager.getSubscription();
+      if(old) await old.unsubscribe();
+      const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']);
+      const pub=await crypto.subtle.exportKey('raw',kp.publicKey), jwk=await crypto.subtle.exportKey('jwk',kp.privateKey);
+      const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pub});
+      g('pushtxt').value=JSON.stringify({sub:sub.toJSON(),key:jwk.d,pub:b64(pub)});
+      g('pushcode').hidden=false; st.textContent='最後一步：把設定碼貼到 GitHub（只要做一次）';
+      try{localStorage.setItem('tw-disposal-push','1');}catch(e){}
+    }catch(e){st.textContent='開啟失敗：'+e.message;}
+  };
+  g('pushcopy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(g('pushtxt').value);g('pushcopy').textContent='已複製 ✓';}
+    catch(e){g('pushtxt').select();document.execCommand('copy');g('pushcopy').textContent='已複製 ✓';}
+  };
+})();
 </script>
 </body>
 </html>
