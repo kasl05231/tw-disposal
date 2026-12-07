@@ -1,7 +1,7 @@
 """Tests for the places where the forecast can quietly go wrong.
 They check rules that must hold on all data (today's and future), not fixed counts.
 Run: python -m unittest discover -s tests -v"""
-import contextlib, glob, io, json, os, re, sys, tempfile, unittest
+import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -272,6 +272,20 @@ class ClauseState(unittest.TestCase):
         self.assertNotIn("只剩 ⑤⑦", page)  # say per clause instead
         for label in ("'成立'", "'待量'", "'不符'", "'缺資料'", "'不適用'", "'無法預判'"):
             self.assertIn(label, page)
+
+
+class PageScript(unittest.TestCase):
+    """The page's script must parse; a typo there leaves the site blank."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_page_script_parses(self):
+        page = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
+        js = "\n".join(re.findall(r"<script>(.*?)</script>", page, re.S))
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+            f.write(js)
+        self.addCleanup(os.remove, f.name)
+        r = subprocess.run(["node", "--check", f.name], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
 
 
 class Archive(unittest.TestCase):
