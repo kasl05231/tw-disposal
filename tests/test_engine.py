@@ -270,7 +270,7 @@ class ClauseState(unittest.TestCase):
     def test_page_never_says_only_5_and_7_left(self):
         page = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
         self.assertNotIn("只剩 ⑤⑦", page)
-        for label in ("價格符合即成立", "價格符合，待確認量能", "依目前資料估算不符合", "資料不足", "不適用", "無法事先判定"):
+        for label in ("'成立'", "'待量'", "'不符'", "'缺資料'", "'不適用'", "'無法預判'"):
             self.assertIn(label, page)
 
 
@@ -337,7 +337,7 @@ class RollingWindow(unittest.TestCase):
         with open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8") as f:
             page = f.read()
         self.assertNotIn("再被公告 2 次就達", page)
-        self.assertIn("滾動區間內再累計 2 次", page)
+        self.assertIn("日內再中 2 次（隔越久要越多次）", page)  # a rolling window: older notices drop out
 
 
 class Rules(unittest.TestCase):
