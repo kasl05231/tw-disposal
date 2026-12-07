@@ -137,12 +137,12 @@ details[open]>.row::after{transform:rotate(45deg)}
 .li small{display:block;font-size:12px;color:var(--sub)}
 .more{display:block;width:100%;font:inherit;font-size:15px;color:var(--blue);background:none;border:0;border-top:.5px solid var(--sep);padding:13px;cursor:pointer}
 .note{font-size:13px;color:var(--sub);margin:10px 4px 0;line-height:1.5}
-.cls{margin:6px 0 4px}.cl{padding:7px 0;border-top:.5px solid var(--line,rgba(128,128,128,.25))}.cl:first-child{border-top:0}
-.cs{font-weight:600;margin-right:8px}.cst{font-size:12px;padding:1px 7px;border-radius:9px;background:rgba(128,128,128,.14);color:var(--sub)}
+.cls{margin:6px 0 4px}.cl{padding:7px 0;border-top:.5px solid var(--line,var(--sep))}.cl:first-child{border-top:0}
+.cs{font-weight:600;margin-right:8px}.cst{font-size:12px;padding:1px 7px;border-radius:9px;background:var(--sep);color:var(--sub)}
 .cst.ok{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--red)}.cst.pv{background:color-mix(in srgb,var(--orange) 15%,transparent);color:var(--orange)}
 .cd{font-size:13px;color:var(--sub);margin-top:3px;line-height:1.5}
 .rt{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
-.rt td,.rt th{padding:9px 12px;border-top:.5px solid var(--line,rgba(128,128,128,.25));text-align:left;vertical-align:top}
+.rt td,.rt th{padding:9px 12px;border-top:.5px solid var(--line,var(--sep));text-align:left;vertical-align:top}
 .rt tr:first-child td,.rt tr:first-child th{border-top:0}
 .rt th{white-space:nowrap;font-weight:600}
 .rt .ok{color:var(--green)}.rt .pt{color:var(--orange)}.rt .no{color:var(--sub)}
@@ -151,18 +151,25 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
 <style>
 /* Newspaper look: newsprint paper, black ink, ruled lines, serif headlines, no cards or pills */
 :root{
---bg:light-dark(#f6f3ea,#151412);--card:transparent;--fill:transparent;
---ink:light-dark(#161513,#ece7da);--sub:light-dark(#5d5a52,#a6a092);--sep:light-dark(#cfc9bb,#3a3731);
---rule:light-dark(#161513,#ece7da);--blue:light-dark(#1b365d,#9fb8db);
---red:light-dark(#b3141d,#ff6b5e);--green:light-dark(#1f6b33,#5fc27a);--orange:light-dark(#9a4a00,#e0a050)}
-body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-h1,h2,h3,.nm,.wl h2,.tabs button,.pr{font-family:"Noto Serif TC","Source Han Serif TC","Songti TC","PMingLiU","MingLiU",serif}
+--bg:light-dark(#f1f3f5,#111418);--card:transparent;--fill:transparent;
+--ink:light-dark(#14181d,#e6eaef);--sub:light-dark(#58606b,#9aa3ae);--sep:light-dark(#d0d6dd,#2c333b);
+--rule:light-dark(#14181d,#e6eaef);--blue:light-dark(#1d4b86,#93b6e8);--mark:light-dark(#1d4b86,#93b6e8);
+--red:light-dark(#c0141c,#ff6b5e);--green:light-dark(#1d7a3a,#5fc27a);--orange:light-dark(#8a5a00,#e0b050);
+--f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--f-head:"Noto Serif TC","Source Han Serif TC","Songti TC","PMingLiU","MingLiU",serif}
+html{overflow-x:clip}
+button:active,.tr:active{opacity:.7}button:disabled{opacity:.4;cursor:default}
+body{font-family:var(--f-body)}
+h1,h2,h3,.nm,.wl h2,.tabs button,.pr{font-family:var(--f-head)}
 header{padding:28px 0 0;text-align:left}
 
-header h1{font-size:clamp(30px,8vw,44px);font-weight:900;letter-spacing:.02em}
+header h1{font-size:clamp(30px,8vw,44px);font-weight:900;letter-spacing:.02em;text-wrap:balance;overflow-wrap:break-word;min-width:0}
+.nw{white-space:nowrap}
 .meta{border-top:1px solid var(--rule);border-bottom:3px double var(--rule);margin-top:10px;padding:6px 0 10px;font-size:13px}
 .meta a,.detail a,.trend,.pop a,.more,.add button,.lnk{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
-.group{background:none;border-radius:0;border-top:2px solid var(--rule);border-bottom:1px solid var(--rule)}
+.group{background:none;border-radius:0;border-top:1px solid var(--sep);border-bottom:1px solid var(--sep)}
+#main,#l2{border-top:3px solid var(--rule);border-bottom:2px solid var(--rule)}
+.wl{margin-top:64px}
 .row,.wr,.li,.add,.hd,.more,.pick,.sact,.cl,.rt td,.rt th{border-top:1px solid var(--sep)}
 .row::after{border-color:var(--ink);width:6px;height:6px;border-width:0 1.5px 1.5px 0}
 .nm{font-size:19px;font-weight:700}
@@ -189,23 +196,24 @@ footer{border-top:3px double var(--rule);margin-top:40px}
 .tr::-webkit-details-marker{display:none}
 details:first-of-type>.tr,.th+details>.tr{border-top:0}
 .th{cursor:default;font-size:12px;color:var(--sub);border-top:0;border-bottom:1px solid var(--rule);padding:6px 2px}
-.c1 b{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:19px;font-weight:900}
+.c1 b{font-family:var(--f-head);font-size:19px;font-weight:900}
 .c1 small{font-size:13px;color:var(--sub)}
-.c3{font-size:13px;color:var(--sub)}.c3 b{font-size:16px;color:var(--ink);font-weight:700}.c3 em{font-style:normal;color:var(--red);font-weight:700;font-size:15px}
-.c4{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:18px;font-weight:900}
+.c3{font-size:13px;color:var(--sub)}.c3 b{font-size:16px;color:var(--ink);font-weight:700}.c3 em{font-style:normal;color:var(--mark);font-weight:700;font-size:15px}
+.c4{font-family:var(--f-head);font-size:18px;font-weight:900}
 .th span{font-family:inherit;font-size:12px;font-weight:400;color:var(--sub)}
 .detail p b{font-size:13px;color:var(--sub);font-weight:700}
 .ct th{color:var(--sub)}
 .c1 i{font-style:normal;font-size:12px;color:var(--sub);margin-left:4px}
-.c2{font-size:13px;color:var(--red);font-weight:700}.c4{text-align:right}
+.c2{font-size:13px;color:var(--mark);font-weight:700}.c4{text-align:right}
 details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .detail{padding:4px 2px 14px;font-size:14px;color:var(--ink)}
 .detail p{margin:6px 0}.detail p b{display:inline-block;min-width:4.5em}
 .detail u{text-decoration:none;font-weight:700;border-bottom:2px solid var(--ink)}
+.raw{font-size:13px;color:var(--sub);margin:-2px 0 8px}.raw summary{cursor:pointer;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .ct{width:100%;border-collapse:collapse;margin:4px 0 8px;font-size:13px}
 .ct th,.ct td{text-align:left;padding:4px 8px 4px 0;border-top:1px solid var(--sep);vertical-align:top;font-weight:400}
 .ct th{white-space:nowrap;width:8.5em}.ct td:nth-child(2){white-space:nowrap;width:4.5em;font-weight:700}
-.ct .ok{color:var(--red)}.ct .pv{color:var(--orange)}.ct .no,.ct .na,.ct .nd,.ct .unk{color:var(--sub);font-weight:400}
+.ct .ok{color:var(--mark)}.ct .pv{color:var(--orange)}.ct .no,.ct .na,.ct .nd,.ct .unk{color:var(--sub);font-weight:400}
 @media (max-width:560px){
   .tr{grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;row-gap:1px}
   .c1{grid-column:1/3;grid-row:1}.c4{grid-column:3;grid-row:1}
@@ -239,7 +247,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='ac7ac813'; // page version: a hash of this file, written by scripts/engine.py
+const UI='c6ad2a55'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -279,7 +287,7 @@ function render(J){
   // next weekday after the data date (holidays not handled)
   const nx=W.next||W.date; const nd=new Date(+nx.slice(0,4),+nx.slice(4,6)-1,+nx.slice(6));
   const wk='日一二三四五六'[nd.getDay()];
-  $('#ttl').textContent=`${nd.getMonth()+1}/${nd.getDate()}（${wk}）收盤後可能被處置`;
+  $('#ttl').innerHTML=`<span class="nw">${nd.getMonth()+1}/${nd.getDate()}（${wk}）</span><wbr><span class="nw">收盤後可能被處置</span>`;  // break only between the two phrases
   $('#dateline').textContent=`依 ${md(W.date)} 收盤資料 · ${J.generated.slice(11)} 更新`;
   const w1=[...W.now,...X.now].find(x=>x.n===1&&x.when);
   if(w1) $('#ttl2').textContent=`若 ${md(w1.when.notice)} 達標並公告，最快 ${md(w1.when.start)} 開始處置`;
@@ -375,7 +383,7 @@ function render(J){
       <p><b>還差</b>　${need(x)}</p>
       <p><b>前收</b>　${f2(x.close)}，漲停 ${f2(x.lu)}，跌停 ${f2(x.ld)}（觸發價為估算，大盤、同類用前一日）</p>
       ${x.rule==='連續3日第1款'?'':'<p class="sub">任一款成立就會被列注意：</p>'}${clauseRows(x)}${basisTxt(x)}
-      <p><b>近期注意</b>　${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('；'):'近 30 日沒有'}${(x.why||[]).length?`。${md(W.date)}：${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')} ${esc(r)}`).join('；')}`:''}</p>
+      <p><b>近期注意</b>　${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('；'):'近 30 日沒有'}</p>${(x.why||[]).length?`<details class="raw"><summary>${md(W.date)} 公告原文</summary>${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')}：${esc(r)}`).join('<br>')}</details>`:''}
       <p><b>處置</b>　${x.curDisp?`本次 ${md(x.curDisp.start)}～${md(x.curDisp.end)}，${md(x.curDisp.out)} 出關（官方）。再達標：`:''}${!w?'資料不足':x.curDisp&&w.overlap?`若 ${wn} 都中，與本次重疊，等官方公告`:`若 ${wn} 都中，${md(w.start)}～${md(w.end)}（${x.d7?7:5} 日），${md(w.out)} 出關`}${x.d7&&!(x.curDisp&&w&&w.overlap)?'。期間有第 13 款，處置 7 日':''}</p>
       ${x.hn?`<p><b>回測</b>　同類情況 ${x.hn[1]} 次，隔天處置 ${x.hn[0]} 次（${x.p}%）</p>`:''}
       </div>
