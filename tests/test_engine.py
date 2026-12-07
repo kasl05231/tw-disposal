@@ -117,6 +117,40 @@ class FiveDollarRule(unittest.TestCase):
             M.S5[k, t], M.PREV[k, t + 1], M.C[k, t], M.C[k, t - 4], M.IM[k, t] = keep
 
 
+class RollingWindow(unittest.TestCase):
+    def test_old_notices_leave_the_10_day_window(self):
+        """4 notices in 10 days: two more notices reach 6 only if they come soon enough.
+        If the second one comes later, old notices have left the window and it stays short,
+        so the page must not say '2 more = reached'."""
+        M = market("twse")
+        k, t0 = M.row[M.S[0]], 100
+        keep = (M.K1.copy(), M.K18.copy(), M.PUB.copy(), M.cs1.copy(), M.cs18.copy(), M.lastle.copy())
+
+        def setup(days):
+            M.K1[k], M.K18[k], M.PUB[k] = False, False, False
+            M.K18[k, days] = True
+            M.cs18[k] = np.r_[0, np.cumsum(M.K18[k])]
+            M.cs1[k] = np.r_[0, np.cumsum(M.K1[k])]
+            M.lastle[k] = -1
+        try:
+            old = [t0 - 5, t0 - 4, t0 - 3, t0 - 2]
+            setup(old)
+            n, rule = M.need(t0)
+            self.assertEqual((int(n[k]), int(rule[k])), (2, 3), "4 in 10 days -> 2 more needed (10日內6次)")
+            setup(old + [t0 + 1, t0 + 2])  # next two days: reached
+            self.assertEqual(int(M.fires(t0 + 2)[k]), 3)
+            setup(old + [t0 + 1, t0 + 5])  # second one later: t0-5, t0-4 have left the window
+            self.assertEqual(int(M.fires(t0 + 5)[k]), 0)
+        finally:
+            M.K1, M.K18, M.PUB, M.cs1, M.cs18, M.lastle = keep
+
+    def test_page_does_not_promise_two_more_is_enough(self):
+        with open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertNotIn("再被公告 2 次就達", page)
+        self.assertIn("滾動區間內再累計 2 次", page)
+
+
 class Rules(unittest.TestCase):
     def test_engine_rules_equal_plain_reading_on_all_days(self):
         bad = []

@@ -623,8 +623,13 @@ class Market:
                             "left": trading_days_between(nxt, end), "measure": measure,
                             "period": f"{int(m[2])}/{int(m[3])}～{int(m[5])}/{int(m[6])}"})
         cur.sort(key=lambda x: x["pub"], reverse=True)
+        cmap = {y["code"]: y for y in cur}
         for x in now:
-            x["inDisp"] = x["code"] in {y["code"] for y in cur}
+            x["inDisp"] = x["code"] in cmap
+            if x["inDisp"]:  # the current official disposal comes first; a new one overlapping it is up to the exchange
+                y = cmap[x["code"]]
+                x["curDisp"] = {"start": y["start"], "end": y["end"], "out": y["out"]}
+                x["when"]["overlap"] = x["when"]["start"] <= y["end"]
         # G) every stock for the watch list:
         #    [name, n, counted notices in 10 days, run, clauses today, clause-1 up price,
         #     all notices in 10 days (any clause, before or after a disposal), last notice day]

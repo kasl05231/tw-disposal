@@ -229,7 +229,7 @@ function render(J){
     if(k==='A') return `連 3 日第 1 款已累積 ${p.A??'—'} 日，${two?'接下來 2 個交易日都須被公告第 1 款':'下個交易日須再被公告第 1 款'}`;
     if(k==='B') return `連 5 日已累積 ${p.B??'—'} 日（第 1～8 款都算），${two?'接下來 2 個交易日都須再被公告任一款':'下個交易日須再被公告任一款'}`;
     const [c,w,g]=k==='C'?[p.C,10,6]:[p.D,30,12];
-    return `${w} 日內已被公告 ${c??'—'} 次（第 1～8 款都算），${two?`再被公告 2 次就達 ${g} 次`:`下個交易日再被公告任一款就達 ${g} 次`}`;};
+    return `${w} 個交易日內已被公告 ${c??'—'} 次（第 1～8 款都算），${two?`須在同一個 ${w} 日滾動區間內再累計 2 次；最快是接下來 2 個交易日都被公告，隔得越久，舊紀錄移出區間，要的次數會變多`:`下個交易日再被公告任一款就達 ${g} 次`}`;};
   // summary price line: yesterday's close -> estimated close needed (both directions listed)
   const priceLine=x=>{const o=opts(x);
     if(!o.length) return x.rule==='連續3日第1款'?'第 1 款：跌停到漲停都達不到（估算）':'價量條件都達不到，只剩 ⑤⑦ 要看當天交易';
@@ -241,14 +241,15 @@ function render(J){
     <summary class="row crow">
       <div class="l1"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="rp">${prog(x)}</span>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">若處置 7 天</span>':''}</div>
       <div class="l2"><div class="px">${priceLine(x)}<div class="hint">依前一交易日市場及同類股資料估算，實際門檻會變動</div></div>
-        ${w?`<div class="wh">若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告<br>最快 <b>${md(w.start)}</b> 開始處置（預估）</div>`:''}</div>
+        ${x.curDisp?`<div class="wh">處置中：${md(x.curDisp.start)}～${md(x.curDisp.end)}<br><b>${md(x.curDisp.out)}</b> 出關（官方公告）${w?(w.overlap?'<br>可能再次達標：後續處置安排待公告':`<br>可能再次達標：最快 <b>${md(w.start)}</b> 開始處置（預估）`):''}</div>`
+          :w?`<div class="wh">若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告<br>最快 <b>${md(w.start)}</b> 開始處置（預估）</div>`:''}</div>
     </summary>
     <div class="detail">
       <div class="chips">${RULES.map(([q,nm,g])=>{const v=x.prog?.[q]; return `<span class="chip${q===k?' on':''}">${nm} ${v==null?'資料不足':v+'/'+g}</span>`;}).join('')}</div>
       <p class="needs">${need(x)}</p>
       <b class="h">價量條件（下個交易日，估算）</b><br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}${x.rule!=='連續3日第1款'?'<br>⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。':''}${basisTxt(x)}
       <br><b class="h">近期官方注意</b><br>${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('、'):'近 30 個交易日沒有'}${(x.why||[]).length?`<br>${md(W.date)} 原因：${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')}（${esc(r)}）`).join('；')}`:''}
-      <br><b class="h">處置日期</b><br>${w?`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告：${md(w.start)}～${md(w.end)} 處置（${x.d7?7:5} 個營業日），${md(w.out)} 出關。依交易日曆預估，颱風停市等臨時休市會往後延。`:'資料不足'}${x.d7?'計算期間內有第 13 款（當沖）注意，所以若處置是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
+      <br><b class="h">處置日期</b><br>${x.curDisp?`本次官方處置：${md(x.curDisp.start)}～${md(x.curDisp.end)}，<b>${md(x.curDisp.out)} 出關</b>（以官方公告為準）。<br>可能再次達標：`:''}${!w?'資料不足':x.curDisp&&w.overlap?`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告，會和本次處置期間重疊，後續處置安排待公告；在新公告前，出關日以上面的官方日期為準。`:`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告：${md(w.start)}～${md(w.end)} 處置（${x.d7?7:5} 個營業日），${md(w.out)} 出關。依交易日曆預估，颱風停市等臨時休市會往後延。`}${x.d7&&!(x.curDisp&&w&&w.overlap)?'計算期間內有第 13 款（當沖）注意，所以若處置是 7 個營業日。':''}
       ${x.hn?`<br><b class="h">歷史命中率</b><br>${x.p}%：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。`:''}
       <br><a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
       <div class="try"><label for="p${id}">試算收盤</label><input id="p${id}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${id}"></span></div></div>
