@@ -10,7 +10,8 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = new URL(e.notification.data.url, self.registration.scope).href;
   e.waitUntil(clients.matchAll({type: 'window', includeUncontrolled: true}).then(ws => {
-    for (const w of ws) if (w.url.startsWith(self.registration.scope)) { w.navigate(url); return w.focus(); }
+    for (const w of ws) if (w.url.startsWith(self.registration.scope))
+      return w.focus().then(() => w.navigate(url)).catch(() => clients.openWindow(url));
     return clients.openWindow(url);
   }));
 });

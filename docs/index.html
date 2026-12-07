@@ -355,7 +355,7 @@ fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(render).catch(e=>{$
   const g=id=>document.getElementById(id), st=g('pushst'), btn=g('pushbtn');
   g('push').hidden=false;
   const home=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-  if(!home && /iPhone|iPad/.test(navigator.userAgent)){st.textContent='先按 Safari 的「分享 → 加入主畫面」，再從主畫面打開';btn.hidden=true;return;}
+  if(!home && /iPhone|iPad/.test(navigator.userAgent)){st.textContent='要從主畫面的圖示打開才能開通知。已經加過的話，請刪掉舊圖示，在這頁按「分享 → 加入主畫面」重新加';btn.hidden=true;return;}
   if(!('PushManager' in window)||!window.crypto||!crypto.subtle){st.textContent='這個瀏覽器不能收通知（iPhone 要 iOS 16.4 以上）';btn.hidden=true;return;}
   let on=false; try{on=localStorage.getItem('tw-disposal-push')==='1';}catch(e){}
   if(on&&Notification.permission==='granted'){st.textContent='已開啟 ✓（換手機或收不到時再按一次）';btn.textContent='重設';}
