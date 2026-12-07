@@ -239,7 +239,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='70d755ea'; // page version: a hash of this file, written by scripts/engine.py
+const UI='ac7ac813'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -382,7 +382,7 @@ function render(J){
   </details>`;};
   const thead='<div class="tr th"><span class="c1">股票</span><span class="c2">規則</span><span class="c3">觸發（估算）</span><span class="c4">最快處置</span></div>';
   // tester: which clauses the typed close meets (price part only; volume still needed for clauses 3, 4, 6)
-  const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); if(!inp) return;  // price tester removed from the page const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
+  const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); if(!inp) return; /* price tester removed from the page */ const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     if(!(x.close>0)){o.innerHTML='<span class="sub">沒有今天的收盤價，無法試算</span>';return;}
     const bad=badPrice(x,p); if(bad){o.innerHTML=`<span class="sub">${bad}</span>`;return;}
     const ok=opts(x).filter(q=>q.k!==1||p>=5).filter(q=>inSet(x,q,p));
