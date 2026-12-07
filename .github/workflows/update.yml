@@ -31,22 +31,38 @@ jobs:
         timeout-minutes: 45
         continue-on-error: true
       - name: run engine
+        id: engine
         shell: bash   # bash here also stops on errors inside the pipe
         run: python scripts/engine.py | tee data/last_run.txt
         timeout-minutes: 15
-      - name: commit
+      - name: tests (math corners that can go wrong quietly)
+        id: tests
         if: always()
+        run: python -m unittest discover -s tests
+      - name: self check
+        id: check
+        if: always()
+        run: python scripts/selftest.py
+      # Publish only what passed. If any check failed, the site keeps the last good
+      # docs/ and only the downloaded raw data is saved (so the next run starts from it).
+      - name: publish (only if engine, tests and self check all passed)
+        if: always()
+        env:
+          OK: ${{ steps.engine.outcome == 'success' && steps.tests.outcome == 'success' && steps.check.outcome == 'success' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data docs
-          git commit -m "data update $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
+          if [ "$OK" = "true" ]; then
+            git add -A data docs
+            msg="data update"
+          else
+            git checkout HEAD -- docs   # throw away the unchecked site files
+            git add -A data
+            msg="raw data only (checks failed, site not updated)"
+          fi
+          git commit -m "$msg $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
           # retry if main moved while this job ran; fail loudly if it never gets pushed
-          for i in 1 2 3; do git pull --rebase -X theirs && git push && exit 0; sleep 5; done
-          echo "::error::push failed 3 times, the site was NOT updated"; exit 1
-      - name: tests (math corners that can go wrong quietly)
-        if: always()
-        run: python -m unittest discover -s tests
-      - name: self check (a failure sends an email)
-        if: always()
-        run: python scripts/selftest.py
+          pushed=no
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && pushed=yes && break; sleep 5; done
+          [ "$pushed" = yes ] || { echo "::error::push failed 3 times, nothing was saved"; exit 1; }
+          [ "$OK" = "true" ] || { echo "::error::checks failed: the site still shows the last good data (see steps above)"; exit 1; }
