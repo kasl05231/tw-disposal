@@ -234,7 +234,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='81fb11b7'; // page version: a hash of this file, written by scripts/engine.py
+const UI='7a21b144'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -466,7 +466,7 @@ function watchlist(J){
     $('#wcount').textContent=list.length?`${list.length}/${MAX}`:'';
     $('#wrows').innerHTML=list.map(c=>{const [w,m]=info(c); const [lv,st,tx]=status(c);
       return `<div class="wr"><span class="nm">${esc(w?w[0]:c)}<small>${esc(c)} ${m?MK[m]:''}</small></span><span class="s ${lv}">${st}</span><span class="t">${esc(tx)}</span><button class="x" data-c="${esc(c)}" aria-label="移除 ${esc(c)}">×</button></div>`;}).join('')
-      ||'<div class="empty" style="padding:18px 16px">加入你的持股，就能看到它會不會快被處置（最多 20 檔）</div>';
+      ||'<div class="empty" style="padding:18px 16px">還沒有自選股（最多 20 檔）</div>';
     $('#wshare').innerHTML=list.length?`存在這個瀏覽器。<button class="lnk" id="wcopy">複製連結到其他裝置</button>`:'';
     document.querySelectorAll('.wr .x').forEach(b=>b.addEventListener('click',()=>{list=list.filter(x=>x!==b.dataset.c);save();draw();}));
     const cp=$('#wcopy'); if(cp) cp.addEventListener('click',()=>{const u=location.origin+location.pathname+'#w='+list.join(',');
