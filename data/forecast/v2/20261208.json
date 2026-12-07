@@ -1,0 +1,156 @@
+[
+{
+"published": "2026-12-07 21:20",
+"target": "20261208",
+"dataDate": {
+"twse": "20261207",
+"tpex": "20261207"
+},
+"list": [
+{
+"m": "tpex",
+"code": "3529",
+"name": "力旺",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "4577",
+"name": "達航科技",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6690",
+"name": "安碁資訊",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8099",
+"name": "大世科",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "1623",
+"name": "大東電",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "7765",
+"name": "中華資安",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3073",
+"name": "天方能源",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3491",
+"name": "昇達科",
+"n": 2,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "4174",
+"name": "浩鼎",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "5490",
+"name": "同亨",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6245",
+"name": "立端",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6590",
+"name": "普鴻",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6865",
+"name": "偉康科技",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6870",
+"name": "騰雲",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "7714",
+"name": "創泓科技",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8272",
+"name": "全景軟體",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2314",
+"name": "台揚",
+"n": 2,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8996",
+"name": "高力",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+}
+]
+}
+]
