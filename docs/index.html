@@ -114,7 +114,7 @@ details[open]>.row::after{transform:rotate(45deg)}
 </section>
 <main class="wrap">
   <div class="group" id="main"></div>
-  <p class="foot">觸發價是估算。照回測命中率排序。點一下看各款條件、自己試算。</p>
+  <p class="foot">觸發價是估算。照回測命中率排序。點一下看各款條件。</p>
 </main>
 <section class="wrap wl" style="margin-top:36px" id="wl">
   <h2>我的自選股 <small id="wcount"></small></h2>
@@ -239,7 +239,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='f9448fab'; // page version: a hash of this file, written by scripts/engine.py
+const UI='70d755ea'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -378,12 +378,11 @@ function render(J){
       <p><b>近期注意</b>　${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('；'):'近 30 日沒有'}${(x.why||[]).length?`。${md(W.date)}：${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')} ${esc(r)}`).join('；')}`:''}</p>
       <p><b>處置</b>　${x.curDisp?`本次 ${md(x.curDisp.start)}～${md(x.curDisp.end)}，${md(x.curDisp.out)} 出關（官方）。再達標：`:''}${!w?'資料不足':x.curDisp&&w.overlap?`若 ${wn} 都中，與本次重疊，等官方公告`:`若 ${wn} 都中，${md(w.start)}～${md(w.end)}（${x.d7?7:5} 日），${md(w.out)} 出關`}${x.d7&&!(x.curDisp&&w&&w.overlap)?'。期間有第 13 款，處置 7 日':''}</p>
       ${x.hn?`<p><b>回測</b>　同類情況 ${x.hn[1]} 次，隔天處置 ${x.hn[0]} 次（${x.p}%）</p>`:''}
-      <p><a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">走勢圖 ›</a></p>
-      <div class="try"><label for="p${id}">試算收盤</label><input id="p${id}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${id}"></span></div></div>
+      </div>
   </details>`;};
   const thead='<div class="tr th"><span class="c1">股票</span><span class="c2">規則</span><span class="c3">觸發（估算）</span><span class="c4">最快處置</span></div>';
   // tester: which clauses the typed close meets (price part only; volume still needed for clauses 3, 4, 6)
-  const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
+  const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); if(!inp) return;  // price tester removed from the page const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     if(!(x.close>0)){o.innerHTML='<span class="sub">沒有今天的收盤價，無法試算</span>';return;}
     const bad=badPrice(x,p); if(bad){o.innerHTML=`<span class="sub">${bad}</span>`;return;}
     const ok=opts(x).filter(q=>q.k!==1||p>=5).filter(q=>inSet(x,q,p));
