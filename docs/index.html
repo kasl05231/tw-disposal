@@ -38,6 +38,7 @@ header h1{font-size:clamp(26px,7vw,34px);font-weight:700;letter-spacing:-.03em;m
 <header><div class="wrap">
   <p id="stale" class="stale" hidden>資料還沒更新到最新交易日，以下是舊資料。</p>
   <h1 id="ttl">可能被處置</h1>
+  <p id="ttl2" class="sub" style="margin:4px 0 0;font-size:15px"></p>
   <div class="meta"><span id="dateline">載入中…</span><span id="offc"></span></div>
 </div></header>
 
@@ -53,6 +54,20 @@ details[open]>.row::after{transform:rotate(45deg)}
 .pr{font-size:22px;font-weight:600;text-align:right;grid-row:span 2;align-self:center;letter-spacing:-.02em}
 .pr small{display:block;font-size:11px;font-weight:400;color:var(--sub);letter-spacing:0;margin-top:-2px}
 .cond{font-size:15px;color:var(--sub)}.cond b{color:var(--ink);font-weight:600}
+.crow{display:block}
+.crow .l1{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.rp{font-size:13px;font-weight:600;color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent);border-radius:6px;padding:1px 7px}
+.crow .l2{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 24px;margin-top:6px}
+.px{font-size:15px;color:var(--ink);min-width:0;flex:1 1 300px}.px b{font-weight:700}
+.hint{font-size:12px;color:var(--sub);margin-top:2px}
+.wh{font-size:13px;color:var(--sub);text-align:right;flex:0 0 auto;align-self:center}.wh b{color:var(--ink);font-size:15px}
+@media (max-width:560px){.wh{text-align:left}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.chip{font-size:13px;border-radius:8px;padding:3px 9px;background:var(--fill);color:var(--sub)}
+.chip.on{color:var(--red);font-weight:600;box-shadow:inset 0 0 0 1px var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+.needs{margin:0 0 10px;color:var(--ink);font-weight:600}
+.detail a{color:var(--blue);text-decoration:none}
+.detail .h{color:var(--ink);font-weight:600;display:inline-block;margin-top:8px}
 .detail{overflow:hidden;padding:0 16px 16px;font-size:14px;color:var(--sub);line-height:1.6}
 .try{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
 .try input{font:inherit;font-size:16px;width:120px;padding:8px 10px;border:0;border-radius:9px;background:var(--fill);color:var(--ink)}
@@ -96,7 +111,7 @@ details[open]>.row::after{transform:rotate(45deg)}
   <h2>我的自選股 <small id="wcount"></small></h2>
   <div class="group"><div id="wrows"></div>
     <form class="add" id="wform"><input id="win" list="wlist" placeholder="輸入代號或名稱，例如 2330" autocomplete="off" aria-label="加入自選股"><button>加入</button></form>
-    <div class="wmsg" id="wmsg"></div>
+    <div class="wmsg" id="wmsg" role="status"></div><div class="wmsg" id="wshare"></div>
   </div>
   <datalist id="wlist"></datalist>
 </section>
@@ -163,6 +178,8 @@ function render(J){
   const wk='日一二三四五六'[nd.getDay()];
   $('#ttl').textContent=`${nd.getMonth()+1}/${nd.getDate()}（${wk}）收盤後可能被處置`;
   $('#dateline').textContent=`依 ${md(W.date)} 收盤資料 · ${J.generated.slice(11)} 更新`;
+  const w1=[...W.now,...X.now].find(x=>x.n===1&&x.when);
+  if(w1) $('#ttl2').textContent=`若 ${md(w1.when.notice)} 達標並公告，最快 ${md(w1.when.start)} 開始處置`;
   // stale warning: today is already past the forecast day
   const now=new Date(), today=`${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}`;
   if(today>nx) $('#stale').hidden=false;
@@ -176,8 +193,7 @@ function render(J){
   const prob=x=>{ if(x.rule==='連續3日第1款'){const k=x.req==null?'na':x.req<=0?'flat':x.req<=3?'le3':x.req<=6?'3to6':x.req<=9.9?'6to10':'none'; return bt('A_'+k);}
     return bt(x.k&&x.k['6y']?'B_6y':'B_no6'); };
   const CIR={1:'①',2:'②',3:'③',4:'④',6:'⑥'};
-  const RS={'連續3日第1款':'連續 3 日','連續5日':'連續 5 日','10日內6次':'10 日 6 次','30日內12次':'30 日 12 次'};
-  const chg=(x,p)=>(p/x.close*100-100).toFixed(1);
+  const chg=(x,p)=>(p/x.close*100-100).toFixed(2);
   // passing closes as runs [low, high] from the engine (exact, gaps kept); older data: build from up/dn
   const rr=(x,o)=>o.r||[...(o.dn!=null?[[x.ld,o.dn]]:[]),...(o.up!=null?[[o.up,x.lu]]:[])];
   const mv=(x,p)=>p>x.close?`漲 ${chg(x,p)}%`:`跌 ${chg(x,p).replace('-','')}%`;
@@ -199,41 +215,68 @@ function render(J){
     return o.sort((a,b)=>dist(x,a)-dist(x,b)||a.lots-b.lots);
   };
   const optTxt=(x,o)=>{const t=ptxt(x,o); return `${CIR[o.k]} ${o.t}：${t===''?'收盤價不限（跌停到漲停都符合）':'收 '+t}${o.lots?`，量 ≥ ${o.lots.toLocaleString()} 張`:''}`;};
-  // one line: the easiest way to be put on notice tomorrow (estimate)
-  const cond=x=>{
-    const o=opts(x);
-    if(!o.length) return x.rule==='連續3日第1款'?'第 1 款：明天收盤價怎麼走都達不到（估算）':'價量條件都達不到，只剩 ⑤⑦ 要看當天交易';
-    const f=o[0], t=ptxt(x,f), more=o.length>1?`，共 ${o.length} 條路`:'';
-    const price=t===''?'跌停到漲停都符合':`收 <b>${t}</b>`;
-    return `${CIR[f.k]} ${price}${f.lots?`、量 <b>≥ ${f.lots.toLocaleString()} 張</b>`:''}${more}`;
-  };
-  const card=(x,id,right)=>`<details>
-    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">若處置 7 天</span>':''}</span>${right}<span class="cond">${cond(x)}</span></summary>
-    <div class="detail">${x.hn?`歷史命中率：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。<br>`:''}${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。處置規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.n===2?'還要再被列注意 2 次才會處置，下面是下一個交易日被列注意的條件。':''}<br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，下面任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}<br>${x.rule!=='連續3日第1款'?'⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。<br>':''}以上價位是估算：用今天的全市場、同類股平均推算明天，實際會隨大盤、同類股漲跌小幅移動。${(x.why||[]).length?`<br><b style="color:var(--ink)">${md(W.date)} 官方列注意的原因：</b><br>${x.why.map(([k,r])=>`・${esc(KN[k]||'第'+k+'款')}：${esc(r)}`).join('<br>')}`:''}${x.d7?'<br>計算期間內有第 13 款（當沖）注意，若處置會是 7 個營業日。':''}${x.inDisp?'<br>目前還在處置中，這次會是「再次處置」。':''}
+  const TH={twse:[32,25,50],tpex:[30,23,40]};
+  const sg=v=>v==null?'—':(v>0?'+':'')+v.toFixed(2)+'%';
+  const basisTxt=x=>{const b=x.basis, t=TH[x.m]; if(!b||b.s5==null) return '';
+    return `<br><b class="h">第 1 款估算依據</b><br>近 5 日累積 ${sg(b.s5)}（每天漲跌幅截到小數 2 位再加總）；全市場同期平均 ${sg(b.mk)}${b.im!=null?`、同類股 ${sg(b.im)}${b.ind?'':'（本檔本益比為負或過高，依規定不比同類股）'}`:'（同類股不到 5 檔，不比）'}；價差基準 ${md(W.date)} 往前第 4 個交易日收盤 ${f2(b.c4)}。門檻：6 日累積超過 ${t[0]}%（或超過 ${t[1]}% 且價差 ≥ ${t[2]} 元），且與全市場、同類股平均都差 20 個百分點以上。明天大盤、同類股的漲跌不知道，先當 0 算。收盤後可到 <a href="${x.m==='twse'?'https://www.twse.com.tw/zh/announcement/notice.html':'https://www.tpex.org.tw/zh-tw/announce/market/attention.html'}" target="_blank" rel="noopener">${x.m==='twse'?'證交所':'櫃買'}注意股公告</a> 核對。`;};
+  // the four disposal rules: [key, name, goal]
+  const RULES=[['A','連 3 日第 1 款',3],['B','連 5 日',5],['C','10 日內 6 次',6],['D','30 日內 12 次',12]];
+  const RKEY={'連續3日第1款':'A','連續5日':'B','10日內6次':'C','30日內12次':'D'};
+  const NUM=k=>'①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬'[k-1]||`第${k}款`;
+  const prog=x=>{const k=RKEY[x.rule], r=RULES.find(q=>q[0]===k), v=x.prog?.[k]; return r?`${r[1]} · ${v==null?'資料不足':v+'/'+r[2]}`:esc(x.rule);};
+  // one sentence: what the closest rule still needs
+  const need=x=>{const k=RKEY[x.rule], p=x.prog||{}, two=x.n===2;
+    if(k==='A') return `連 3 日第 1 款已累積 ${p.A??'—'} 日，${two?'接下來 2 個交易日都須被公告第 1 款':'下個交易日須再被公告第 1 款'}`;
+    if(k==='B') return `連 5 日已累積 ${p.B??'—'} 日（第 1～8 款都算），${two?'接下來 2 個交易日都須再被公告任一款':'下個交易日須再被公告任一款'}`;
+    const [c,w,g]=k==='C'?[p.C,10,6]:[p.D,30,12];
+    return `${w} 日內已被公告 ${c??'—'} 次（第 1～8 款都算），${two?`再被公告 2 次就達 ${g} 次`:`下個交易日再被公告任一款就達 ${g} 次`}`;};
+  // summary price line: yesterday's close -> estimated close needed (both directions listed)
+  const priceLine=x=>{const o=opts(x);
+    if(!o.length) return x.rule==='連續3日第1款'?'第 1 款：跌停到漲停都達不到（估算）':'價量條件都達不到，只剩 ⑤⑦ 要看當天交易';
+    const f=o[0], R=rr(x,f), all=R.length===1&&R[0][0]<=x.ld&&R[0][1]>=x.lu;
+    const parts=all?['跌停到漲停都符合']:R.map(([a,b])=>a<=x.ld?`估算收 <b>≤ ${f2(b)}</b>（${pct((b/x.close-1)*100,2)}）`:b>=x.lu?`估算收 <b>≥ ${f2(a)}</b>（${pct((a/x.close-1)*100,2)}）`:`估算收 <b>${f2(a)}～${f2(b)}</b>`);
+    return `前收 ${f2(x.close)} → ${CIR[f.k]} ${parts.join(' 或 ')}${f.lots?`，且量 <b>≥ ${f.lots.toLocaleString()} 張</b>`:''}${o.length>1?`<span class="sub">（共 ${o.length} 條路，點開看）</span>`:''}`;};
+  const card=(x,id)=>{const w=x.when, k=RKEY[x.rule];
+    return `<details>
+    <summary class="row crow">
+      <div class="l1"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small></span><span class="rp">${prog(x)}</span>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">若處置 7 天</span>':''}</div>
+      <div class="l2"><div class="px">${priceLine(x)}<div class="hint">依前一交易日市場及同類股資料估算，實際門檻會變動</div></div>
+        ${w?`<div class="wh">若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告<br>最快 <b>${md(w.start)}</b> 開始處置（預估）</div>`:''}</div>
+    </summary>
+    <div class="detail">
+      <div class="chips">${RULES.map(([q,nm,g])=>{const v=x.prog?.[q]; return `<span class="chip${q===k?' on':''}">${nm} ${v==null?'資料不足':v+'/'+g}</span>`;}).join('')}</div>
+      <p class="needs">${need(x)}</p>
+      <b class="h">價量條件（下個交易日，估算）</b><br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}${x.rule!=='連續3日第1款'?'<br>⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。':''}${basisTxt(x)}
+      <br><b class="h">近期官方注意</b><br>${(x.hist||[]).length?x.hist.map(([d,ks])=>`${md(d)} ${ks.map(NUM).join('')}`).join('、'):'近 30 個交易日沒有'}${(x.why||[]).length?`<br>${md(W.date)} 原因：${x.why.map(([q,r])=>`${esc(KN[q]||'第'+q+'款')}（${esc(r)}）`).join('；')}`:''}
+      <br><b class="h">處置日期</b><br>${w?`若 ${x.n===2?md(W.next)+'、'+md(w.notice)+' 都':md(w.notice)+' '}達標並公告：${md(w.start)}～${md(w.end)} 處置（${x.d7?7:5} 個營業日），${md(w.out)} 出關。依交易日曆預估，颱風停市等臨時休市會往後延。`:'資料不足'}${x.d7?'計算期間內有第 13 款（當沖）注意，所以若處置是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
+      ${x.hn?`<br><b class="h">歷史命中率</b><br>${x.p}%：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。`:''}
       <br><a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
       <div class="try"><label for="p${id}">試算收盤</label><input id="p${id}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${id}"></span></div></div>
-  </details>`;
+  </details>`;};
   // tester: which clauses the typed close meets (price part only; volume still needed for ③④⑥)
   const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
+    if(!(x.close>0)){o.innerHTML='<span class="sub">沒有今天的收盤價，無法試算</span>';return;}
     const bad=badPrice(x,p); if(bad){o.innerHTML=`<span class="sub">${bad}</span>`;return;}
     const ok=opts(x).filter(q=>q.k!==1||p>=5).filter(q=>inSet(x,q,p));
     const full=ok.filter(q=>!q.lots).map(q=>CIR[q.k]).join(''), vol=ok.filter(q=>q.lots).map(q=>CIR[q.k]).join('');
     const msg=full?`<b style="color:var(--ink)">符合 ${full} 價格條件</b>${vol?`；${vol} 價格也符合，還要看成交量`:''}`:vol?`${vol} 價格符合，還要看成交量`:(x.rule==='連續3日第1款'?'不符合第 1 款價格條件':'價格條件都不符合');
     o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${msg}`;}; j(); inp.addEventListener('input',j);};
   n1.forEach(x=>{x.hn=prob(x); x.p=rate(x.hn);}); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // hit rate high->low, then closer to trigger, then code
-  $('#main').innerHTML=n1.length?n1.map((x,i)=>card(x,'a'+i,`<span class="pr num">${x.p??'—'}%<small>歷史命中率</small></span>`)).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
+  $('#main').innerHTML=n1.length?n1.map((x,i)=>card(x,'a'+i)).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
   n1.forEach((x,i)=>tester(x,'a'+i));
-  motion('#main');
+  motion('#main details');
   watchlist(J);
 
   n2.sort((a,b)=>(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // closest to trigger first, then code
-  const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map((x,i)=>card(x,'b'+i,`<span class="pr num" style="font-size:15px">${RS[x.rule]||esc(x.rule)}<small>處置規則</small></span>`)).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
-    n2.slice(0,k).forEach((x,i)=>tester(x,'b'+i)); motion('#l2');
-    const b=$('#more'); if(b) b.addEventListener('click',()=>draw2(999));};
-  draw2(8);
+  const c2=(x,i)=>card(x,'b'+i);
+  $('#l2').innerHTML=(n2.slice(0,8).map(c2).join('')||'<div class="empty">沒有</div>')+(n2.length>8?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
+  n2.slice(0,8).forEach((x,i)=>tester(x,'b'+i)); motion('#l2 details');
+  const mb=$('#more'); if(mb) mb.addEventListener('click',()=>{  // add the rest; cards already open stay as they are
+    mb.insertAdjacentHTML('beforebegin',n2.slice(8).map((x,i)=>c2(x,i+8)).join(''));
+    n2.slice(8).forEach((x,i)=>tester(x,'b'+(i+8))); motion('#l2 details:not([data-m])'); mb.remove();});
 
   const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>(a.end||'').localeCompare(b.end||'')||a.code.localeCompare(b.code)); // ending soonest first, then code
-  $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.left!=null?`還剩 ${x.left} 天`:esc(x.period)}<small>${x.end?md(x.end)+' 結束':''} · ${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
+  $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.left!=null?`還剩 ${x.left} 天`:esc(x.period)}<small>${x.start?md(x.start)+'～':''}${x.end?md(x.end):''}${x.out?'，'+md(x.out)+' 出關':''} · ${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
 
   const h1=sum2(W.hit1,X.hit1), fw=J.forward||[], fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
   const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
@@ -274,38 +317,45 @@ function watchlist(J){
   $('#wlist').innerHTML=opts.join('');
   const status=c=>{
     const [w,m]=info(c); if(!w) return ['lv3','查無資料','可能不是上市櫃普通股'];
-    const [name,n,c10,run,kt,up]=w, cur=curMap[c];
-    if(cur) return ['lv0',`處置中 · 剩 ${cur.left} 天`,`${md(cur.end)} 結束，${cur.measure}${n===1?'；結束前又差 1 次':''}`];
-    if(n===0) return ['lv0','今天公告處置','明天開始處置'];
+    const [name,n,c10,run,kt,up,a10,last]=w, cur=curMap[c];
+    // a10 = every notice in 10 days (any clause); c10 = the ones that count toward disposal
+    const cnt=a10!=null?`近 10 日注意 ${a10} 次，計入處置門檻 ${c10} 次`:`近 10 日計入處置門檻 ${c10} 次`;
+    if(cur) return ['lv0',`處置中 · 剩 ${cur.left} 天`,`${cur.start?md(cur.start)+'～':''}${md(cur.end)}${cur.out?'，'+md(cur.out)+' 出關':' 結束'}，${cur.measure}${n===1?'；出關前又差 1 次':''}`];
+    if(n===0) return ['lv0','今天公告處置','下一個交易日開始處置'];
     const today=kt.length?`今天中 ${kn(kt)}`:'今天沒被列注意';
     if(n===1) return ['lv1','差 1 次',`${today}${up!=null?`；收 ≥ ${f2(up)} 就觸發第一款`:''}`];
-    if(n===2) return ['lv2','差 2 次',`${today}；近 10 日注意 ${c10} 次`];
-    if(c10>0||kt.length) return ['lv3','最快 3 天',`${today}；近 10 日注意 ${c10} 次`];
-    return ['lv4','近期未被列注意','最近 10 個交易日沒被列注意'];
+    if(n===2) return ['lv2','差 2 次',`${today}；${cnt}`];
+    if(c10>0||kt.length) return ['lv3','最快 3 天',`${today}；${cnt}`];
+    if(a10>0) return ['lv3',`近 10 日注意 ${a10} 次`,`最近一次 ${md(last)}；這些不計入處置門檻（其他條款，或在上次處置之前）`];
+    return ['lv4','近 10 日未被列注意',last?`上次被列注意是 ${md(last)}`:a10!=null?'資料期間內沒有注意紀錄':'最近 10 個交易日沒有計入處置的注意'];
   };
   const draw=()=>{
     $('#wcount').textContent=list.length?`${list.length}/${MAX}`:'';
     $('#wrows').innerHTML=list.map(c=>{const [w,m]=info(c); const [lv,st,tx]=status(c);
       return `<div class="wr"><span class="nm">${esc(w?w[0]:c)}<small>${esc(c)} ${m?MK[m]:''}</small></span><span class="s ${lv}">${st}</span><span class="t">${esc(tx)}</span><button class="x" data-c="${esc(c)}" aria-label="移除 ${esc(c)}">×</button></div>`;}).join('')
       ||'<div class="empty" style="padding:18px 16px">加入你的持股，就能看到它會不會快被處置（最多 20 檔）</div>';
-    $('#wmsg').innerHTML=list.length?`存在這個瀏覽器。<button class="lnk" id="wcopy">複製連結到其他裝置</button>`:'';
+    $('#wshare').innerHTML=list.length?`存在這個瀏覽器。<button class="lnk" id="wcopy">複製連結到其他裝置</button>`:'';
     document.querySelectorAll('.wr .x').forEach(b=>b.addEventListener('click',()=>{list=list.filter(x=>x!==b.dataset.c);save();draw();}));
     const cp=$('#wcopy'); if(cp) cp.addEventListener('click',()=>{const u=location.origin+location.pathname+'#w='+list.join(',');
       (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>cp.textContent='已複製 ✓').catch(()=>{cp.textContent=u;});});
   };
-  $('#wform').addEventListener('submit',ev=>{ev.preventDefault(); const v=$('#win').value.trim(); if(!v) return;
-    let c=(v.match(/\d{4}/)||[])[0];
+  $('#win').addEventListener('input',()=>{$('#wmsg').textContent='';});
+  $('#wform').addEventListener('submit',ev=>{ev.preventDefault();
+    const v=$('#win').value.normalize('NFKC').trim().replace(/\s+/g,' '); if(!v) return;  // full-width ３１０５ -> 3105
+    // accept "3105", "3105 穩懋" (from the list) or the exact name; nothing else (e.g. 3105.5)
+    const mm=v.match(/^(\d{4})\s*(.*)$/); let c=mm?mm[1]:null;
+    if(c&&mm[2]&&info(c)[0]&&mm[2]!==info(c)[0][0]) c=null;  // a name after the code must match
     if(!c){ for(const src of [W,X]) for(const k in src) if(!c&&src[k][0]===v) c=k; }
     const msg=t=>{$('#wmsg').textContent=t;};
     if(!c||!info(c)[0]) return msg('找不到這檔股票，請輸入 4 位數代號');
     if(list.includes(c)) return msg('已經在清單裡了');
     if(list.length>=MAX) return msg(`最多 ${MAX} 檔，請先移除一檔`);
-    list.push(c); save(); $('#win').value=''; draw();});
+    list.push(c); save(); $('#win').value=''; msg(''); draw();});
   draw();
 }
 
 // ---- small price chart when pointing at "看走勢" (tap on phones) ----
-let SER=null; const ser=()=>SER||(SER=fetch('series.json',{cache:'no-store'}).then(r=>r.json()));
+let SER=null; const ser=()=>SER||(SER=fetch('series.json',{cache:'no-store'}).then(r=>{if(!r.ok) throw new Error(r.status); return r.json();}).catch(e=>{SER=null; throw e;}));
 const pop=document.createElement('div'); pop.className='pop'; pop.hidden=true; document.body.appendChild(pop);
 function place(a){const r=a.getBoundingClientRect(), w=pop.offsetWidth, h=pop.offsetHeight;
   let x=Math.min(Math.max(12,r.left),innerWidth-w-12), y=r.bottom+8; if(y+h>innerHeight-12) y=Math.max(12,r.top-h-8);
@@ -338,9 +388,9 @@ document.addEventListener('focusin',e=>{const a=e.target.closest?.('.trend'); if
 // keep the chart next to its link while the page scrolls
 addEventListener('scroll',()=>{if(!pop.hidden){const a=document.querySelector(`.trend[data-c="${pop.dataset.for}"]`); if(a) place(a);}},{passive:true});
 // small motion: smooth open/close (off if user prefers less motion)
-function motion(root){
+function motion(sel){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  document.querySelectorAll(root+' details').forEach(d=>{const sm=d.querySelector('summary'), body=d.querySelector('.detail'); let busy=false;
+  document.querySelectorAll(sel).forEach(d=>{if(d.dataset.m) return; d.dataset.m='1';const sm=d.querySelector('summary'), body=d.querySelector('.detail'); let busy=false;
     sm.addEventListener('click',e=>{e.preventDefault(); if(busy) return; busy=true;
       if(!d.open){ d.open=true; const h=body.scrollHeight;
         body.animate([{height:'0px',opacity:0},{height:h+'px',opacity:1}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'}).onfinish=()=>busy=false; }

@@ -471,6 +471,21 @@ class Market:
             run, i = run + 1, i - 1
         return run, int(self.cnt(self.cs18[k:k + 1], max(T - 9, last + 1), T)[0]), last
 
+    def progress(self, k, T):
+        """Where each disposal rule stands on day T, counting only after the last disposal:
+        A: days in a row with clause 1 (of 3), B: days in a row with clauses 1-8 (of 5),
+        C: days with clauses 1-8 in 10 days (of 6), D: same in 30 days (of 12).
+        None = not enough history to count the window."""
+        last = int(self.lastle[k, T])
+
+        def streak(F):
+            n, i = 0, T
+            while i > last and F[k, i]:
+                n, i = n + 1, i - 1
+            return n
+        cnt = lambda w: None if T - (w - 1) < 0 else int(self.cnt(self.cs18[k:k + 1], max(T - w + 1, last + 1), T)[0])
+        return {"A": streak(self.K1), "B": streak(self.K18), "C": cnt(10), "D": cnt(30)}
+
     # ---------- everything for data.json ----------
     def run(self):
         D, L, row = self.D, self.L, self.row
@@ -573,6 +588,29 @@ class Market:
                     up, dn = price_range(c0, fq)
                     x["k"][str(q)] = {"up": up, "dn": dn, "lots": round(v / 1000), "r": runs(c0, fq)}
             x["k"]["6y"] = bool(self.ACT[6][k, T])
+            x["prog"] = self.progress(k, T)
+            # official notices in the last 30 trading days: [day, [clauses]]
+            hist = {}
+            for code_, d_, ks_, _ in self.notices:
+                if code_ == c and d_ in self.idx and self.idx[d_] >= T - 29:
+                    hist.setdefault(d_, set()).update(ks_)
+            x["hist"] = [[d_, sorted(v)] for d_, v in sorted(hist.items())]
+            # what the clause-1 estimate is based on, so it can be checked after the close
+            im = float(self.IM[k, T]) if not math.isnan(self.IM[k, T]) else None
+            pe = float(self.PE[k, T]) if self.HASPE[k, T] and not math.isnan(self.PE[k, T]) else None
+            x["basis"] = {"s5": None if math.isnan(self.S5[k, T]) else round(float(self.S5[k, T]), 2),
+                          "mk": round(float(self.mk[T]), 2), "im": None if im is None else round(im, 2),
+                          "ind": im is not None and not (self.HASPE[k, T] and (pe is None or pe >= self.cfg["k6pe"])),
+                          "c4": None if math.isnan(self.C[k, T - 4]) else float(self.C[k, T - 4])}
+            # if put on notice on the forecast day and disposed: start next trading day, 5 days (7 with clause 13)
+            fday = next_trading(D[T])
+            for _ in range(n - 1):
+                fday = next_trading(fday)
+            st = next_trading(fday)
+            en = st
+            for _ in range((7 if d7 else 5) - 1):
+                en = next_trading(en)
+            x["when"] = {"notice": fday, "start": st, "end": en, "out": next_trading(en)}
             now.append(x)
         # F) disposals still running
         cur, nxt = [], next_trading(D[T])
@@ -581,24 +619,36 @@ class Market:
             if m and ymd(*m.groups()[3:]) >= nxt:
                 end = ymd(*m.groups()[3:])
                 cur.append({"code": code, "name": self.names.get(code, ""), "pub": pub, "reason": reason, "end": end,
+                            "start": ymd(*m.groups()[:3]), "out": next_trading(end),
                             "left": trading_days_between(nxt, end), "measure": measure,
                             "period": f"{int(m[2])}/{int(m[3])}～{int(m[5])}/{int(m[6])}"})
         cur.sort(key=lambda x: x["pub"], reverse=True)
         for x in now:
             x["inDisp"] = x["code"] in {y["code"] for y in cur}
-        # G) every stock for the watch list: [name, n, c10, run, clauses today, clause-1 up price]
+        # G) every stock for the watch list:
+        #    [name, n, counted notices in 10 days, run, clauses today, clause-1 up price,
+        #     all notices in 10 days (any clause, before or after a disposal), last notice day]
+        allnot = {}
+        for code, d, ks, _ in self.notices:
+            if d in self.idx and self.idx[d] >= T - 9:
+                allnot.setdefault(code, set()).add(d)
+        last_not = {}
+        for code, d, ks, _ in self.notices:
+            if d <= D[T] and d > last_not.get(code, ""):
+                last_not[code] = d
         allnames = load(os.path.join(RAW, f"names_{self.mkt}.json"), {})
         inS = set(self.S)
         watch = {}
         for c in set(self.px[D[T]]) | inS:
             nm = allnames.get(c) or self.names.get(c, "")
             if c not in inS:
-                watch[c] = [nm, 3, 0, 0, [], None]
+                watch[c] = [nm, 3, 0, 0, [], None, len(allnot.get(c, ())), last_not.get(c)]
                 continue
             k = row[c]
             run, c10, _ = self.run_of(k, T)
             t1 = self.k1_trigger(k, T) if n3[k] <= 3 else None
-            watch[c] = [nm, int(n3[k]), c10, run, sorted(kt.get(c, [])), t1["up"] if t1 else None]
+            watch[c] = [nm, int(n3[k]), c10, run, sorted(kt.get(c, [])), t1["up"] if t1 else None,
+                        len(allnot.get(c, ())), last_not.get(c)]
         return {"date": D[T], "days": L, "first": D[0], "gaps": self.gaps, "replay": [tp, fp, fn], "clauseCheck": check,
                 "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
                 "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": self.stats(),
