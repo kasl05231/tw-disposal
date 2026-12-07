@@ -122,6 +122,16 @@ def grid(c0):
     return np.concatenate(parts) / 100, lu, ld
 
 
+def runs(c0, ok_fn):
+    """Every passing close tomorrow, as [low, high] runs on the tick grid (exact, gaps kept)."""
+    if not c0 or math.isnan(c0):
+        return []
+    g, _, _ = grid(c0)
+    ok = np.asarray(ok_fn(g), bool)
+    edges = np.flatnonzero(np.diff(np.r_[0, ok.astype(int), 0]))
+    return [[float(g[a]), float(g[b - 1])] for a, b in zip(edges[::2], edges[1::2])]
+
+
 def price_range(c0, ok_fn):
     """(up, dn): up = lowest passing close at/above the flat block, dn = highest passing close below it."""
     if not c0 or math.isnan(c0):
@@ -292,14 +302,22 @@ class Market:
             self.cumV = np.concatenate([np.zeros((N, 1)), np.cumsum(VZ, axis=1)], axis=1)
             self.cntV = np.concatenate([np.zeros((N, 1), int), np.cumsum(~np.isnan(V[:, :L]), axis=1)], axis=1)
             # market averages per day
-            self.mk = np.zeros(L)     # 6-day raw % (clause 1)
+            # clause 1 compares tomorrow's 6-day move with the market and same-industry averages
+            # over the same 6 days. Tomorrow is unknown, so we use the 5 known days (tomorrow = 0).
+            self.mk = np.zeros(L)     # market average of the 5-day raw % ending each day
+            self.IM = np.full((N, L), nan)  # same, for each stock's industry (needs 5+ stocks)
             self.mk6 = np.zeros(L)    # cut 5-day + today's raw % (clauses 2-4)
             for i in range(L):
                 ks = self.keys[i]
-                if i >= 6:
-                    sm = ((((RP[ks, i] + RP[ks, i - 1]) + RP[ks, i - 2]) + RP[ks, i - 3]) + RP[ks, i - 4]) + RP[ks, i - 5]
-                    sm = sm[~np.isnan(sm)]
-                    self.mk[i] = seqsum(sm) / len(sm) if len(sm) else 0.0
+                if i >= 5:
+                    sm = (((RP[ks, i] + RP[ks, i - 1]) + RP[ks, i - 2]) + RP[ks, i - 3]) + RP[ks, i - 4]
+                    ok = ~np.isnan(sm)
+                    self.mk[i] = seqsum(sm[ok]) / ok.sum() if ok.any() else 0.0
+                    g = G[ks] >= 0
+                    tot = np.bincount(G[ks][ok & g], sm[ok & g], len(gid))
+                    cnt = np.bincount(G[ks][ok & g], None, len(gid))
+                    v = np.where(cnt >= 5, tot / np.maximum(cnt, 1), nan)
+                    self.IM[G >= 0, i] = v[G[G >= 0]]
                 if i >= 1:
                     s6 = S5[ks, i - 1] + RP[ks, i]
                     s6 = s6[~np.isnan(s6)]
@@ -343,13 +361,17 @@ class Market:
 
     # ---- clauses: arrays of rows r, days i, closes P, volumes V -> bool ----
     def k1(self, r, t, P):
-        """Clause 1 on day t+1 at close P (6-day move, price gap, market gap)."""
+        """Clause 1 on day t+1 at close P: 6-day move, price gap, and 20+ points away from both
+        the market and the same-industry average. The industry test is skipped when the
+        industry has under 5 stocks, or the stock has a loss / very high PE (rule exceptions)."""
         c = self.cfg
         with np.errstate(all="ignore"):
             S = self.at(self.S5, r, t) + tr2((P / self.at(self.PREV, r, t + 1) - 1) * 100)
             a = np.abs(S)
             ok = (a > c["hi"]) | ((a > c["mid"]) & (np.abs(P - self.at(self.C, r, t - 4)) >= c["diff"]))
-            return (P >= 5) & ok & (np.abs(S - self.day(self.mk, t, 0)) >= 20)
+            im, pe = self.at(self.IM, r, t), self.at(self.PE, r, t)
+            no_ind = np.isnan(im) | ((self.at(self.HASPE, r, t) == 1) & (np.isnan(pe) | (pe >= c["k6pe"])))
+            return (P >= 5) & ok & (np.abs(S - self.day(self.mk, t, 0)) >= 20) & (no_ind | (np.abs(S - im) >= 20))
 
     def k2(self, r, i, P, V=None):
         c = self.cfg
@@ -540,12 +562,16 @@ class Market:
             x.update({**{q: t1[q] for q in ("close", "up", "dn", "req", "lu", "ld")}, "lt5": t1["close"] < 5}
                      if t1 else {"close": None if math.isnan(self.C[k, T]) else float(self.C[k, T])})
             # other clauses for the next day
-            x["k"] = {"2": {"up": price_range(float(self.C[k, T]), lambda g: self.k2(k, T + 1, g))[0]}}
+            c0 = float(self.C[k, T])
+            x["r"] = runs(c0, lambda g: self.k1(k, T, g))  # exact passing closes, clause 1
+            f2 = lambda g: self.k2(k, T + 1, g)
+            x["k"] = {"2": {"up": price_range(c0, f2)[0], "r": runs(c0, f2)}}
             for q, fn_ in ((3, self.k3), (4, self.k4), (6, self.k6)):
                 v = self.need_vol(q, k, T + 1)
                 if v:
-                    up, dn = price_range(float(self.C[k, T]), lambda g: fn_(k, T + 1, g, v))
-                    x["k"][str(q)] = {"up": up, "dn": dn, "lots": round(v / 1000)}
+                    fq = lambda g, fn_=fn_, v=v: fn_(k, T + 1, g, v)
+                    up, dn = price_range(c0, fq)
+                    x["k"][str(q)] = {"up": up, "dn": dn, "lots": round(v / 1000), "r": runs(c0, fq)}
             x["k"]["6y"] = bool(self.ACT[6][k, T])
             now.append(x)
         # F) disposals still running

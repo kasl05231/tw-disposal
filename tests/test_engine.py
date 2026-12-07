@@ -49,6 +49,14 @@ class LimitPrices(unittest.TestCase):
                 self.assertAlmostEqual(b - a, e.tick(a), places=6, msg=f"{c0}: {a}->{b}")
 
 
+class PriceRuns(unittest.TestCase):
+    def test_runs_keep_gaps(self):
+        """Some days only a middle band, or both ends, pass. The page shows these runs as-is."""
+        self.assertEqual(e.runs(100.0, lambda g: (g <= 93) | (g >= 103)), [[90.0, 93.0], [103.0, 110.0]])
+        self.assertEqual(e.runs(100.0, lambda g: (g >= 104) & (g <= 106)), [[104.0, 106.0]])
+        self.assertEqual(e.runs(100.0, lambda g: g < 0), [])
+
+
 class Truncation(unittest.TestCase):
     def test_cut_to_two_decimals_never_rounds_up(self):
         """The exchange cuts each daily % to 2 decimals. Float noise must not turn 0.29 into 0.28
@@ -90,6 +98,23 @@ def ref_rules(M, k):
                     break
         out[t] = (f, n, rule)
     return out
+
+
+class FiveDollarRule(unittest.TestCase):
+    def test_under_5_uses_the_tested_close_not_yesterdays(self):
+        """Clause 1 skips stocks closing under 5. 'Closing' means the tested close, so a stock
+        at 4.90 today can still trigger by closing at 5.00 tomorrow."""
+        M = market("twse")
+        k, t = M.row[M.S[0]], M.L - 1
+        keep = (M.S5[k, t], M.PREV[k, t + 1], M.C[k, t], M.C[k, t - 4], M.IM[k, t])
+        try:
+            M.S5[k, t], M.PREV[k, t + 1], M.C[k, t], M.C[k, t - 4], M.IM[k, t] = 40.0, 4.9, 4.9, 3.0, np.nan
+            got = [bool(M.k1(k, t, np.float64(p))) for p in (4.99, 5.00, 5.05)]
+            self.assertEqual(got, [False, True, True])
+            up, dn = e.price_range(4.9, lambda g: M.k1(k, t, g))
+            self.assertEqual((up, dn), (5.0, None))
+        finally:
+            M.S5[k, t], M.PREV[k, t + 1], M.C[k, t], M.C[k, t - 4], M.IM[k, t] = keep
 
 
 class Rules(unittest.TestCase):

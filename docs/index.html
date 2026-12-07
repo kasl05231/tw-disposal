@@ -121,7 +121,7 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
     <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1" data-p="p3">處置中</button>
     <button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1" data-p="p4">歷史統計</button>
   </div>
-  <div class="pane on" id="p2" role="tabpanel" aria-labelledby="t2"><div class="group" id="l2"></div><p class="note">還要連兩天被列注意才會處置。右邊是下一個交易日收盤要到的價位。</p></div>
+  <div class="pane on" id="p2" role="tabpanel" aria-labelledby="t2"><div class="group" id="l2"></div><p class="note">還要再被列注意 2 次才會處置（連續型要連兩天；10 日 6 次、30 日 12 次是再累計兩次）。點一下看下一個交易日的價量條件。</p></div>
   <div class="pane" id="p3" role="tabpanel" aria-labelledby="t3"><div class="group" id="l3"></div></div>
   <div class="pane" id="p4" role="tabpanel" aria-labelledby="t4"><div class="group" id="l4"></div><p class="note" id="n4"></p>
     <div class="group" id="l5" style="margin-top:16px"></div><p class="note">從公告處置當天收盤算起的中位數報酬，已扣掉大盤當天漲跌。沒還原除權息、沒扣成本。</p></div>
@@ -176,52 +176,59 @@ function render(J){
   const prob=x=>{ if(x.rule==='連續3日第1款'){const k=x.req==null?'na':x.req<=0?'flat':x.req<=3?'le3':x.req<=6?'3to6':x.req<=9.9?'6to10':'none'; return bt('A_'+k);}
     return bt(x.k&&x.k['6y']?'B_6y':'B_no6'); };
   const CIR={1:'①',2:'②',3:'③',4:'④',6:'⑥'};
-  // every clause that could count tomorrow: [no, price, lots, plain text]
+  const RS={'連續3日第1款':'連續 3 日','連續5日':'連續 5 日','10日內6次':'10 日 6 次','30日內12次':'30 日 12 次'};
+  const chg=(x,p)=>(p/x.close*100-100).toFixed(1);
+  // passing closes as runs [low, high] from the engine (exact, gaps kept); older data: build from up/dn
+  const rr=(x,o)=>o.r||[...(o.dn!=null?[[x.ld,o.dn]]:[]),...(o.up!=null?[[o.up,x.lu]]:[])];
+  const mv=(x,p)=>p>x.close?`漲 ${chg(x,p)}%`:`跌 ${chg(x,p).replace('-','')}%`;
+  // price part of one clause: '' = any close from limit-down to limit-up passes, null = no close passes
+  const ptxt=(x,o)=>{
+    const R=rr(x,o); if(!R.length) return null;
+    if(R.length===1&&R[0][0]<=x.ld&&R[0][1]>=x.lu) return '';
+    return R.map(([a,b])=>a<=x.ld?`≤ ${f2(b)}（${b>=x.close?'平盤也算':mv(x,b)}）`:b>=x.lu?`≥ ${f2(a)}（${a<=x.close?'平盤也算':mv(x,a)}）`:`${f2(a)}～${f2(b)}`).join(' 或 ');
+  };
+  const inSet=(x,o,p)=>rr(x,o).some(([a,b])=>p>=a-1e-9&&p<=b+1e-9);
+  // how far the close must move to meet a price part (0 = today's close already meets it)
+  const dist=(x,o)=>Math.min(99,...rr(x,o).map(([a,b])=>x.close<a?a/x.close*100-100:x.close>b?100-b/x.close*100:0));
+  // every clause that can count for tomorrow's notice: {k, up, dn, lots, t}
   const opts=x=>{
-    const o=[];
-    if(!x.lt5&&x.up!=null) o.push([1,x.up,0,'6 日漲幅']);
+    const o=[]; if((x.r&&x.r.length)||(!x.r&&(x.up!=null||x.dn!=null))) o.push({k:1,r:x.r,up:x.up,dn:x.dn,lots:0,t:'6 日漲跌幅'});
     if(x.rule==='連續3日第1款'||!x.k) return o;
-    const K=x.k;
-    if(K['2']&&K['2'].up!=null) o.push([2,K['2'].up,0,'長期漲幅']);
-    if(K['3']&&K['3'].up!=null) o.push([3,K['3'].up,K['3'].lots,'成交量暴增']);
-    if(K['4']&&K['4'].up!=null) o.push([4,K['4'].up,K['4'].lots,'週轉率']);
-    if(K['6']&&K['6'].up!=null) o.push([6,K['6'].up,K['6'].lots,'本益比過高'+(K['6y']?'（今天已中，約 9 成會再中）':'（還要產業淨值比或大戶集中）')]);
-    return o;
+    const K=x.k, T={2:'長期漲幅',3:'成交量暴增',4:'週轉率',6:'本益比、淨值比過高'+(K['6y']?'（今天已中）':'')};
+    for(const k of [2,3,4,6]) if(K[k]&&rr(x,K[k]).length) o.push({k,r:K[k].r,up:K[k].up,dn:K[k].dn,lots:K[k].lots||0,t:T[k]});
+    return o.sort((a,b)=>dist(x,a)-dist(x,b)||a.lots-b.lots);
   };
-  const pz=(x,p)=>p<=x.ld?'跌停也符合':p<=x.close?`≥ ${f2(p)}（平盤也算）`:`≥ ${f2(p)}（要漲 ${(p/x.close*100-100).toFixed(1)}%）`;
-  const optTxt=(x,[k,p,l,t])=>`${CIR[k]} ${t}：收 ${pz(x,p)}${l?`，量 ≥ ${l.toLocaleString()} 張`:''}`;
-  // one plain sentence: the easiest way to trigger
+  const optTxt=(x,o)=>{const t=ptxt(x,o); return `${CIR[o.k]} ${o.t}：${t===''?'收盤價不限（跌停到漲停都符合）':'收 '+t}${o.lots?`，量 ≥ ${o.lots.toLocaleString()} 張`:''}`;};
+  // one line: the easiest way to be put on notice tomorrow (estimate)
   const cond=x=>{
-    if(x.rule!=='連續3日第1款'){
-      const o=opts(x).sort((a,b)=>a[1]-b[1]||a[2]-b[2]);
-      if(!o.length) return '要看其他條件';
-      const [k,p,l]=o[0];
-      const price=p<=x.ld?'':`收 <b>${pz(x,p)}</b>${l?'、':''}`;
-      return `${CIR[k]} ${price}${l?`量 <b>≥ ${l.toLocaleString()} 張</b>`:''} 就可能觸發${p<=x.ld?'（跌停也算）':''}${o.length>1?`，共 ${o.length} 條路`:''}`;
-    }
-    if(x.lt5) return '股價未滿 5 元，要看其他條件';
-    if(x.up==null) return x.dn==null?'股價很難觸發':`收 <b>≤ ${f2(x.dn)}</b> 就觸發`;
-    if(x.up<=x.ld) return `<b>不管漲跌都會觸發</b>`;
-    if(x.up<=x.close) return `收 <b>≥ ${f2(x.up)}</b> 就觸發（平盤也算）`;
-    return `收 <b>≥ ${f2(x.up)}</b> 就觸發（要漲 ${(x.up/x.close*100-100).toFixed(1)}%）`;
+    const o=opts(x);
+    if(!o.length) return x.rule==='連續3日第1款'?'第 1 款：明天收盤價怎麼走都達不到（估算）':'價量條件都達不到，只剩 ⑤⑦ 要看當天交易';
+    const f=o[0], t=ptxt(x,f), more=o.length>1?`，共 ${o.length} 條路`:'';
+    const price=t===''?'跌停到漲停都符合':`收 <b>${t}</b>`;
+    return `${CIR[f.k]} ${price}${f.lots?`、量 <b>≥ ${f.lots.toLocaleString()} 張</b>`:''}${more}`;
   };
-  n1.forEach(x=>{x.hn=prob(x); x.p=rate(x.hn);}); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // prob high->low, then closer to trigger, then code
-  $('#main').innerHTML=n1.length?n1.map((x,i)=>`<details>
-    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">處置 7 天</span>':''}</span><span class="pr num">${x.p??'—'}%<small>歷史命中率</small></span><span class="cond">${cond(x)}</span></summary>
-    <div class="detail">歷史命中率：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。<br>${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。觸發規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.rule!=='連續3日第1款'?`這條規則第 1～8 款任一款都算，下面任一條成立就會被列注意：<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')}<br>⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。${(x.why||[]).length?`<br><b style="color:var(--ink)">${md(W.date)} 官方列注意的原因：</b><br>${x.why.map(([k,r])=>`・${esc(KN[k]||'第'+k+'款')}：${esc(r)}`).join('<br>')}<br>`:''}`:''}${x.d7?'期間內有當沖比率過高的注意，處置會是 7 個營業日。':''}${x.inDisp?'目前還在處置中，這次會是「再次處置」。':''}
-      <a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
-      <div class="try"><label for="p${i}">試算收盤</label><input id="p${i}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${i}"></span></div></div>
-  </details>`).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
-  motion();
-  watchlist(J);
-  n1.forEach((x,i)=>{const inp=$('#p'+i),o=$('#r'+i); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
+  const card=(x,id,right)=>`<details>
+    <summary class="row"><span class="nm">${esc(x.name)}<small>${esc(x.code)} ${MK[x.m]}</small>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">若處置 7 天</span>':''}</span>${right}<span class="cond">${cond(x)}</span></summary>
+    <div class="detail">${x.hn?`歷史命中率：過去同類情況 ${x.hn[1]} 次，隔天真的被處置 ${x.hn[0]} 次（回測，不是這檔的預測）。<br>`:''}${md(W.date)} 收盤 ${f2(x.close)}，跌停 ${f2(x.ld)}、漲停 ${f2(x.lu)}。處置規則：${esc(x.rule)}（已連續第一款 ${x.run} 天，近 10 日注意 ${x.c10} 次）。${x.n===2?'還要再被列注意 2 次才會處置，下面是下一個交易日被列注意的條件。':''}<br>${x.rule==='連續3日第1款'?'這條規則只算第 1 款：':'第 1～8 款任一款都算，下面任一條成立就會被列注意：'}<br>${opts(x).map(o=>'・'+optTxt(x,o)).join('<br>')||'・價量條件都達不到'}<br>${x.rule!=='連續3日第1款'?'⑤ 券商集中、⑦ 融資券要看當天交易，事先算不出來。<br>':''}以上價位是估算：用今天的全市場、同類股平均推算明天，實際會隨大盤、同類股漲跌小幅移動。${(x.why||[]).length?`<br><b style="color:var(--ink)">${md(W.date)} 官方列注意的原因：</b><br>${x.why.map(([k,r])=>`・${esc(KN[k]||'第'+k+'款')}：${esc(r)}`).join('<br>')}`:''}${x.d7?'<br>計算期間內有第 13 款（當沖）注意，若處置會是 7 個營業日。':''}${x.inDisp?'<br>目前還在處置中，這次會是「再次處置」。':''}
+      <br><a class="trend" data-c="${esc(x.code)}" data-n="${esc(x.name)}" data-m="${x.m}" data-up="${x.up??''}" href="https://tw.stock.yahoo.com/quote/${esc(x.code)}" target="_blank" rel="noopener">看走勢 ›</a>
+      <div class="try"><label for="p${id}">試算收盤</label><input id="p${id}" type="number" inputmode="decimal" step="any" value="${x.close}"><span id="r${id}"></span></div></div>
+  </details>`;
+  // tester: which clauses the typed close meets (price part only; volume still needed for ③④⑥)
+  const tester=(x,id)=>{const inp=$('#p'+id),o=$('#r'+id); const j=()=>{const p=parseFloat(inp.value); if(!(p>0)){o.textContent='';return;}
     const bad=badPrice(x,p); if(bad){o.innerHTML=`<span class="sub">${bad}</span>`;return;}
-    const hit=!x.lt5&&((x.up!=null&&p>=x.up)||(x.dn!=null&&p<=x.dn)); const hit2=x.rule!=='連續3日第1款'&&x.k&&x.k['2']&&x.k['2'].up!=null&&p>=x.k['2'].up;
-    o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${hit?'<b style="color:var(--ink)">符合第 1 款價格條件</b>':hit2?'<b style="color:var(--ink)">符合第 2 款價格條件</b>':x.rule==='連續3日第1款'?'不符合第 1 款價格條件':'不符合第 1、2 款（③④⑥ 還要看成交量）'}`;}; j(); inp.addEventListener('input',j);});
+    const ok=opts(x).filter(q=>q.k!==1||p>=5).filter(q=>inSet(x,q,p));
+    const full=ok.filter(q=>!q.lots).map(q=>CIR[q.k]).join(''), vol=ok.filter(q=>q.lots).map(q=>CIR[q.k]).join('');
+    const msg=full?`<b style="color:var(--ink)">符合 ${full} 價格條件</b>${vol?`；${vol} 價格也符合，還要看成交量`:''}`:vol?`${vol} 價格符合，還要看成交量`:(x.rule==='連續3日第1款'?'不符合第 1 款價格條件':'價格條件都不符合');
+    o.innerHTML=`<span class="${cls(p-x.close)} num">${pct((p/x.close-1)*100,2)}</span> → ${msg}`;}; j(); inp.addEventListener('input',j);};
+  n1.forEach(x=>{x.hn=prob(x); x.p=rate(x.hn);}); n1.sort((a,b)=>(b.p||0)-(a.p||0)||(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // hit rate high->low, then closer to trigger, then code
+  $('#main').innerHTML=n1.length?n1.map((x,i)=>card(x,'a'+i,`<span class="pr num">${x.p??'—'}%<small>歷史命中率</small></span>`)).join(''):'<div class="empty">今天沒有差 1 次就處置的股票</div>';
+  n1.forEach((x,i)=>tester(x,'a'+i));
+  motion('#main');
+  watchlist(J);
 
   n2.sort((a,b)=>(a.req??99)-(b.req??99)||a.code.localeCompare(b.code)); // closest to trigger first, then code
-  const row2=x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span>${x.inDisp?'<span class="tag">處置中</span>':''}${x.d7?'<span class="tag">7 天</span>':''}</span><span class="r num">${x.lt5?'<span class="sub">未滿 5 元</span>':x.up==null?'<span class="sub">很難觸發</span>':`≥ ${f2(x.up)}<small>${x.req===0?'平盤就算':'要漲 '+x.req.toFixed(1)+'%'}</small>`}</span></div>`;
-  const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map(row2).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
+  const draw2=k=>{$('#l2').innerHTML=(n2.slice(0,k).map((x,i)=>card(x,'b'+i,`<span class="pr num" style="font-size:15px">${RS[x.rule]||esc(x.rule)}<small>處置規則</small></span>`)).join('')||'<div class="empty">沒有</div>')+(n2.length>k?`<button class="more" id="more">顯示全部 ${n2.length} 檔</button>`:'');
+    n2.slice(0,k).forEach((x,i)=>tester(x,'b'+i)); motion('#l2');
     const b=$('#more'); if(b) b.addEventListener('click',()=>draw2(999));};
   draw2(8);
 
@@ -331,10 +338,9 @@ document.addEventListener('focusin',e=>{const a=e.target.closest?.('.trend'); if
 // keep the chart next to its link while the page scrolls
 addEventListener('scroll',()=>{if(!pop.hidden){const a=document.querySelector(`.trend[data-c="${pop.dataset.for}"]`); if(a) place(a);}},{passive:true});
 // small motion: smooth open/close (off if user prefers less motion)
-function motion(){
+function motion(root){
   if(matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const ease=t=>1-Math.pow(1-t,3);
-  document.querySelectorAll('#main details').forEach(d=>{const sm=d.querySelector('summary'), body=d.querySelector('.detail'); let busy=false;
+  document.querySelectorAll(root+' details').forEach(d=>{const sm=d.querySelector('summary'), body=d.querySelector('.detail'); let busy=false;
     sm.addEventListener('click',e=>{e.preventDefault(); if(busy) return; busy=true;
       if(!d.open){ d.open=true; const h=body.scrollHeight;
         body.animate([{height:'0px',opacity:0},{height:h+'px',opacity:1}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'}).onfinish=()=>busy=false; }
