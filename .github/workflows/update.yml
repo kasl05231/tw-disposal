@@ -56,8 +56,9 @@ jobs:
             git add -A data docs
             msg="data update"
           else
-            git checkout HEAD -- docs   # throw away the unchecked site files
-            git add -A data
+            # throw away the unchecked site files and today's unchecked forecast list
+            git checkout HEAD -- docs data/forecast && git clean -fdq docs data/forecast
+            git add -A data/raw data/last_run.txt
             msg="raw data only (checks failed, site not updated)"
           fi
           git commit -m "$msg $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')" || echo "no changes"
