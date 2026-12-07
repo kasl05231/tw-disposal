@@ -146,7 +146,7 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
 
 <script>
 {
-const UI='828b3876'; // page version: a hash of this file, written by scripts/engine.py
+const UI='b80060f5'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -177,7 +177,8 @@ function render(J){
   if(J.ui&&J.ui!==UI){let k=''; try{k=sessionStorage.getItem('tw-ui');sessionStorage.setItem('tw-ui',J.ui);}catch(e){}
     // reload once; never again if this address already asked for that version (no loops)
     if(k!==J.ui&&!location.search.includes('v='+J.ui)){location.replace(location.pathname+'?v='+J.ui+location.hash);return;}}
-  else if(/[?&]v=/.test(location.search)) history.replaceState(null,'',location.pathname+location.hash);  // tidy the address
+  else if(/[?&]v=/.test(location.search)){const q=new URLSearchParams(location.search); q.delete('v');  // tidy: drop only v=
+    history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);}
   $('#ver').textContent=`介面 ${UI} · 資料 ${J.generated}`;
   const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
@@ -319,7 +320,14 @@ function watchlist(J){
   const curMap={}; [...J.twse.cur,...J.tpex.cur].forEach(x=>curMap[x.code]=x);
   let list=[]; try{list=JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){}
   // a link like #w=2330,2317 brings a list from another device
-  const h=location.hash.match(/w=([\d,]+)/); if(h){h[1].split(',').forEach(c=>{if(!list.includes(c)&&list.length<MAX)list.push(c);}); history.replaceState(null,'',location.pathname);}
+  // only real codes are kept (same check as typing one in); the rest of the address stays as it was
+  const h=location.hash.match(/(^#|&)w=([^&]*)/);
+  if(h){ let skip=0;
+    h[2].split(',').map(c=>{try{return decodeURIComponent(c).normalize('NFKC').trim();}catch(e){return '?';}}).filter(Boolean).forEach(c=>{
+      if(!/^\d{4}$/.test(c)||!info(c)[0]){skip++;return;} if(!list.includes(c)&&list.length<MAX) list.push(c);});
+    const rest=location.hash.slice(1).split('&').filter(x=>x&&!x.startsWith('w=')).join('&');
+    history.replaceState(null,'',location.pathname+location.search+(rest?'#'+rest:''));
+    if(skip) setTimeout(()=>{$('#wmsg').textContent=`分享連結裡有 ${skip} 個代號查不到，已略過`;},0);}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(list));}catch(e){}};
   save();
   const opts=[]; for(const [m,src] of [['上市',W],['上櫃',X]]) for(const c in src) opts.push(`<option value="${c} ${esc(src[c][0])}">${m}</option>`);

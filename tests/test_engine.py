@@ -117,6 +117,29 @@ class FiveDollarRule(unittest.TestCase):
             M.S5[k, t], M.PREV[k, t + 1], M.C[k, t], M.C[k, t - 4], M.IM[k, t] = keep
 
 
+class TpexClause6(unittest.TestCase):
+    def test_volume_floor_2000_lots_and_small_company_exception(self):
+        """TPEx clause 6 needs 2,000 lots (1,999 is not enough), except companies under
+        NT$80M capital, which skip the volume, market and industry tests."""
+        M = market("tpex")
+        k, i = M.row[M.S[0]], M.L - 1
+        saved = {n: getattr(M, n).copy() for n in ("C", "PE", "PB", "HASPE", "SH", "IPB", "MPB")}
+        try:
+            M.C[k, i - 1], M.PE[k, i - 1], M.PB[k, i - 1], M.HASPE[k, i - 1] = 100.0, 80.0, 6.0, True
+            M.IPB[k, i - 1], M.MPB[i - 1] = 2.0, 2.0
+            M.SH[k, i - 1:i + 1] = 30_000_000  # big company: 5% turnover = 1,500 lots, so 2,000 lots rules
+            got = [bool(M.k6(k, i, np.float64(100.0), np.float64(v))) for v in (1_999_000, 2_000_000)]
+            self.assertEqual(got, [False, True])
+            self.assertEqual(round(M.need_vol(6, k, i) / 1000), 2000)
+            M.SH[k, i - 1:i + 1] = 4_000_000  # small company: only the 5% turnover (200 lots)
+            M.IPB[k, i - 1], M.MPB[i - 1] = 10.0, 10.0  # industry / market tests don't apply
+            self.assertTrue(bool(M.k6(k, i, np.float64(100.0), np.float64(200_000))))
+            self.assertEqual(round(M.need_vol(6, k, i) / 1000), 200)
+        finally:
+            for n, v in saved.items():
+                setattr(M, n, v)
+
+
 class RollingWindow(unittest.TestCase):
     def test_old_notices_leave_the_10_day_window(self):
         """4 notices in 10 days: two more notices reach 6 only if they come soon enough.

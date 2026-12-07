@@ -14,13 +14,17 @@ NEW_RULE = "20260810"  # disposal period was shortened from this day
 # thresholds from the official rules, checked against past notices
 CFG = {
     "twse": dict(hi=32, mid=25, diff=50, k2=[(30, 100), (60, 130), (90, 160)], k34=25, k3m=5,
-                 k4t=10, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w=True, exr=10, priv=True),
+                 k4t=10, k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k6w="value", k6mkt=False,
+                 small=0, exr=10, priv=True),
     "tpex": dict(hi=30, mid=23, diff=40, k2=[(30, 100), (60, 140), (90, 160)], k34=27, k3m=5,
-                 k4t=5, k6pe=65, k6pb=4, k6t=5, k6lots=0, k6x=1.4, k6w=False, exr=4, priv=False)}
+                 k4t=5, k6pe=65, k6pb=4, k6t=5, k6lots=2000, k6x=2, k6w="shares", k6mkt=True,
+                 small=8_000_000, exr=4, priv=False)}
 # clause 6 also needs PB >= k6x times the industry PB.
 # TWSE: 4x the market-value-weighted industry PB (matches every past notice).
-# TPEx: the rule is 2x, but their industry PB can't be rebuilt exactly; 1.4x our simple
-# industry mean keeps 98% of real notices and removes about half of the false alarms.
+# TPEx (rule art. 7): PB 2x its industry PB weighted by shares (matches the multiples printed
+# in its notices) and 2x the market PB; volume >= 2,000 lots. Companies under NT$80M capital
+# (< 8M shares at NT$10) skip the volume and the market / industry tests. The rule also has
+# "PE >= 65 and 2x the market PE"; our market PE doesn't match theirs, so that part is left out.
 # exr: column of the ex-rights table to measure moves from (best fit to past notices).
 # priv: leave private-placement shares out of turnover (fits TWSE; TPEx's share count already does).
 # Clauses 3/4: comparing with the market's volume / turnover didn't match past notices
@@ -259,17 +263,23 @@ class Market:
         gid = {g: n for n, g in enumerate(sorted(set(ind.values())))}
         G = np.array([gid.get(ind.get(c), -1) for c in codes])
         self.IPB = np.full((N, L + 1), nan)
+        self.MPB = np.full(L, nan)
         with np.errstate(all="ignore"):
             for i in range(L):
                 pb, mv = self.PB[:, i], C[:, i] * SH[:, i]
                 ok = (G >= 0) & (pb > 0)
-                if cfg["k6w"]:  # total market value / total book value
+                if cfg["k6w"] == "value":  # total market value / total book value
                     ok &= mv > 0
                     top, den = (np.bincount(G[ok], w, len(gid)) for w in (mv[ok], mv[ok] / pb[ok]))
-                else:  # simple mean
-                    top, den = np.bincount(G[ok], pb[ok], len(gid)), np.bincount(G[ok], None, len(gid))
+                else:  # average weighted by shares
+                    sh = SH[:, i]
+                    ok &= sh > 0
+                    top, den = np.bincount(G[ok], pb[ok] * sh[ok], len(gid)), np.bincount(G[ok], sh[ok], len(gid))
                 v = np.where(den > 0, top / np.where(den > 0, den, 1), nan)
                 self.IPB[G >= 0, i] = v[G[G >= 0]]
+                # whole-market PB, weighted by shares (TPEx compares with 2x this)
+                okb = (pb > 0) & (SH[:, i] > 0)
+                self.MPB[i] = (pb[okb] * SH[okb, i]).sum() / SH[okb, i].sum() if okb.any() else nan
         # notice / disposal flags
         def flags(pick, txt=lambda t: True):
             m = np.zeros((N, L), bool)
@@ -279,8 +289,14 @@ class Market:
             return m
         self.K1, self.K18, self.K13 = flags(lambda ks: 1 in ks), flags(lambda ks: any(1 <= k <= 8 for k in ks)), flags(lambda ks: 13 in ks)
         self.ACT = {k: flags(lambda ks, k=k: k in ks) for k in (2, 3, 4, 6)}
-        # clause 6 notices we can check: TWSE ones that name the industry PB (the big-trader path can't be seen)
-        self.ACT6PB = self.ACT[6] if mkt == "tpex" else flags(lambda ks: 6 in ks, lambda t: "股價淨值比較該類股" in t)
+        # clause 6 notices we can check: the ones that came by the industry-PB path (the big-trader
+        # path can't be seen). TWSE names it; TPEx prints the multiple, and under 2x means the other path.
+        def pb_path(t):
+            if mkt == "twse":
+                return "股價淨值比較該類股" in t
+            x = re.search(r"所屬產業類別股價淨值比之([\d.]+)倍", t)
+            return not x or float(x[1]) >= 2
+        self.ACT6PB = flags(lambda ks: 6 in ks, pb_path)
         self.PUB = np.zeros((N, L), bool)
         for c, p, *_ in self.punish:
             if p in idx:
@@ -409,9 +425,12 @@ class Market:
         with np.errstate(all="ignore"):
             pe, pb = self.at(self.PE, r, i - 1) * P / c0, self.at(self.PB, r, i - 1) * P / c0
             sh, ip = self.sh(r, i), self.at(self.IPB, r, i - 1)
+            small = sh < c["small"]  # small company: no volume / market / industry tests
+            mpb = self.day(self.MPB, i - 1, nan)
+            mkt = (not c["k6mkt"]) | small | np.isnan(mpb) | (pb > 2 * mpb)
             return has & (c0 > 0) & ~np.isnan(pb) & (V > 0) & (np.isnan(pe) | (pe >= c["k6pe"])) & \
-                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (V >= c["k6lots"] * 1000) & \
-                (np.isnan(ip) | (pb >= c["k6x"] * ip))
+                (pb >= c["k6pb"]) & (sh > 0) & (V / sh * 100 >= c["k6t"]) & (small | (V >= c["k6lots"] * 1000)) & \
+                mkt & (small | np.isnan(ip) | (pb >= c["k6x"] * ip))
 
     def need_vol(self, k, r, i):
         c, sh = self.cfg, float(self.at(self.SH, r, i - 1))
@@ -421,8 +440,9 @@ class Market:
             return m * v59 / (60 - m) if v59 and not math.isnan(v59) else None
         if math.isnan(sh):
             return None
-        return c["k4t"] / 100 * sh if k == 4 else \
-            max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
+        if k == 4:
+            return c["k4t"] / 100 * sh
+        return c["k6t"] / 100 * sh if sh < c["small"] else max(c["k6t"] / 100 * sh, c["k6lots"] * 1000)
 
     # ---- rules: which rule fires, and how many more clause-1 days are needed ----
     def cnt(self, cs, lo, hi):  # flags in days lo..hi (lo clipped at 0), per row
