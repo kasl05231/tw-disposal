@@ -110,7 +110,6 @@ details[open]>.row::after{transform:rotate(45deg)}
 .pop a{color:var(--blue);text-decoration:none;font-size:13px;display:inline-block;padding:8px 0 2px}
 </style>
 <section class="wrap" style="margin-bottom:18px">
-  <form class="add sbox" id="sform" role="search"><input id="sin" list="wlist" placeholder="查股票：輸入代號或名稱" autocomplete="off" aria-label="查股票" enterkeyhint="search"><button>查詢</button></form>
   <div id="sres" role="region" aria-live="polite"></div>
 </section>
 <main class="wrap">
@@ -190,9 +189,15 @@ footer{border-top:3px double var(--rule);margin-top:40px}
 .tr::-webkit-details-marker{display:none}
 details:first-of-type>.tr,.th+details>.tr{border-top:0}
 .th{cursor:default;font-size:12px;color:var(--sub);border-top:0;border-bottom:1px solid var(--rule);padding:6px 2px}
-.c1 b{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:17px}
+.c1 b{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:19px;font-weight:900}
+.c1 small{font-size:13px;color:var(--sub)}
+.c3{font-size:13px;color:var(--sub)}.c3 b{font-size:16px;color:var(--ink);font-weight:700}.c3 em{font-style:normal;color:var(--red);font-weight:700;font-size:15px}
+.c4{font-family:"Noto Serif TC","Songti TC","PMingLiU",serif;font-size:18px;font-weight:900}
+.th span{font-family:inherit;font-size:12px;font-weight:400;color:var(--sub)}
+.detail p b{font-size:13px;color:var(--sub);font-weight:700}
+.ct th{color:var(--sub)}
 .c1 i{font-style:normal;font-size:12px;color:var(--sub);margin-left:4px}
-.c2{font-size:14px;color:var(--red)}.c4{text-align:right}
+.c2{font-size:13px;color:var(--red);font-weight:700}.c4{text-align:right}
 details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .detail{padding:4px 2px 14px;font-size:14px;color:var(--ink)}
 .detail p{margin:6px 0}.detail p b{display:inline-block;min-width:4.5em}
@@ -204,7 +209,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 @media (max-width:560px){
   .tr{grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;row-gap:1px}
   .c1{grid-column:1/3;grid-row:1}.c4{grid-column:3;grid-row:1}
-  .c2{grid-column:1;grid-row:2;color:var(--sub);font-size:13px}.c3{grid-column:2/4;grid-row:2;font-size:14px}
+  .c2{grid-column:1;grid-row:2}.c3{grid-column:2/4;grid-row:2}
   .th .c2,.th .c3{display:none}}
 </style>
 <section class="wrap">
@@ -234,7 +239,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='e11d571e'; // page version: a hash of this file, written by scripts/engine.py
+const UI='f9448fab'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -353,14 +358,14 @@ function render(J){
     const f=o[0], R=rr(x,f), any=R.length===1&&R[0][0]<=x.ld&&R[0][1]>=x.lu;
     const pr=any?'價格不限':R.map(([a,b])=>a<=x.ld?`≤${f2(b)}`:b>=x.lu?`≥${f2(a)}`:`${f2(a)}～${f2(b)}`).join(' 或 ');
     const pc=!any&&R.length===1?` <span class="sub">${R[0][0]<=x.ld?pct((R[0][1]/x.close-1)*100,1):pct((R[0][0]/x.close-1)*100,1)}</span>`.replace('>0.0%<','>平盤<').replace('>+0.0%<','>平盤<'):'';
-    return `${NUM(f.k)} ${pr}${pc}${f.lots?` 量≥${f.lots.toLocaleString()}張`:''}${o.length>1?` <span class="sub">+${o.length-1}</span>`:''}`;};
+    return `<em>${NUM(f.k)}</em> <b>${pr}</b>${pc}${f.lots?` <b>量≥${f.lots.toLocaleString()}張</b>`:''}${o.length>1?` <span class="sub">+${o.length-1}</span>`:''}`;};
   const when=x=>{const w=x.when;
     if(x.curDisp) return `處置中→${md(x.curDisp.out)}`;
     return w?md(w.start):'—';};
   const card=(x,id)=>{const w=x.when, k=RKEY[x.rule], wn=x.n===2?`${md(W.next)}、${md(w?.notice)}`:md(w?.notice);
     return `<details>
     <summary class="tr">
-      <span class="c1"><b>${esc(x.name)}</b> ${esc(x.code)}<i>${MK[x.m]}</i></span>
+      <span class="c1"><b>${esc(x.name)}</b> <small>${esc(x.code)}</small><i>${MK[x.m]}</i></span>
       <span class="c2">▲ ${prog(x)}${x.d7?'，處置7日':''}</span>
       <span class="c3 num">${trig(x)}</span>
       <span class="c4 num">${when(x)}</span>
@@ -526,16 +531,15 @@ function search(J, all, card, tester, WL){
     $('#sadd').addEventListener('click',e=>{e.target.textContent=WL.add(c);});
     $('#scopy').addEventListener('click',e=>{const q=new URLSearchParams(); q.set('s',c); const u=location.origin+location.pathname+'?'+q;
       (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>e.target.textContent='已複製 ✓').catch(()=>{e.target.textContent=u;});});
-    $('#sclose').addEventListener('click',()=>{box.innerHTML=''; setUrl(null); $('#sin').value='';});
+    $('#sclose').addEventListener('click',()=>{box.innerHTML=''; setUrl(null);});
   };
   const run=v=>{const cs=find(v);
     if(!cs.length){box.innerHTML='<p class="note">找不到。可查上市櫃股票的代號（例如 2330）或名稱；ETF、權證不在名單裡</p>'; return;}
     if(cs.length===1) return show(cs[0]);
     box.innerHTML=`<div class="group">${cs.map(c=>{const [w,m]=WL.info(c); return `<button class="pick" data-c="${esc(c)}">${esc(w[0])}<small>${esc(c)} ${MK[m]}</small></button>`;}).join('')}</div>`;
     box.querySelectorAll('.pick').forEach(b=>b.addEventListener('click',()=>show(b.dataset.c)));};
-  $('#sform').addEventListener('submit',ev=>{ev.preventDefault(); run($('#sin').value);});
-  const q=new URLSearchParams(location.search).get('s');
-  if(q){ $('#sin').value=q; run(q); }
+  const q=new URLSearchParams(location.search).get('s');  // shared link: open that stock
+  if(q) run(q);
 }
 
 // ---- small price chart when pointing at "看走勢" (tap on phones) ----
