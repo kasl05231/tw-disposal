@@ -49,5 +49,143 @@
 }
 ],
 "legacy": true
+},
+{
+"published": "2026-12-07 12:00",
+"target": "20261207",
+"dataDate": {
+"twse": "20261204",
+"tpex": "20261204"
+},
+"list": [
+{
+"m": "tpex",
+"code": "3105",
+"name": "穩懋",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "4576",
+"name": "大銀微系統",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6213",
+"name": "聯茂",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6272",
+"name": "驊陞",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8466",
+"name": "美吉吉-KY",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3491",
+"name": "昇達科",
+"n": 2,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3529",
+"name": "力旺",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "4577",
+"name": "達航科技",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6690",
+"name": "安碁資訊",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6697",
+"name": "東捷資訊",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "7717",
+"name": "萊德光電-KY",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "8099",
+"name": "大世科",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "1623",
+"name": "大東電",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2314",
+"name": "台揚",
+"n": 2,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2485",
+"name": "兆赫",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "twse",
+"code": "7765",
+"name": "中華資安",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+}
+]
 }
 ]
