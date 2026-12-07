@@ -9,6 +9,7 @@
 Each message says where to look first.
 """
 import datetime as dt
+import re
 import glob
 import json
 import os
@@ -68,6 +69,12 @@ if not prev:
 for m in ("twse", "tpex"):
     if (d.get(m, {}).get("date") or "") < prev:
         problems.append(f"{m}: data is from {d.get(m, {}).get('date')}, older than the last trading day {prev}")
+
+# the page version in data.json must match the page, or every visitor would reload in a loop
+with open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8") as f:
+    ui = (re.search(r"const UI='([0-9a-f]*)'", f.read()) or [None, None])[1]
+if d.get("ui") != ui:
+    problems.append(f"page version {ui} != data.json ui {d.get('ui')} -> run scripts/engine.py again")
 
 # fetch problems: a changed table is an error; a network failure is only a warning (next run retries)
 st = engine.load(os.path.join(ROOT, "data", "raw", "fetch_status.json"), {}) or {}

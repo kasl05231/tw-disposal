@@ -790,6 +790,22 @@ def build(m):
     return {"out": out, "series": M.series(), "punish": [(c, p) for c, p, *_ in M.punish], "days": sorted(M.px), "cov": cov}
 
 
+def stamp_ui():
+    """Write a short hash of docs/index.html into the page itself and return it.
+    data.json carries the same hash, so an old cached page can tell it is old and reload."""
+    import hashlib
+    p = os.path.join(ROOT, "docs", "index.html")
+    with open(p, encoding="utf-8") as f:
+        page = f.read()
+    blank = re.sub(r"const UI='[0-9a-f]*'", "const UI=''", page)
+    h = hashlib.sha1(blank.encode("utf-8")).hexdigest()[:8]
+    new = blank.replace("const UI=''", f"const UI='{h}'", 1)
+    if new != page:
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(new)
+    return h
+
+
 def main():
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
@@ -799,6 +815,7 @@ def main():
     out = {"generated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
            **{m: res[m]["out"] for m in res}}
     out["official"] = official_check(out)
+    out["ui"] = stamp_ui()
     out["forward"] = forward_track(out, res)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     for name, obj in (("data.json", out), ("series.json", {m: res[m]["series"] for m in res})):
