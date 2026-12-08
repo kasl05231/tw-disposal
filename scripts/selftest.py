@@ -34,7 +34,7 @@ for m in ("twse", "tpex"):
     for key in ("date", "replay", "now", "cur", "watch", "bt", "stats", "clauseCheck"):
         if key not in o:
             problems.append(f"{m}: data.json has no '{key}'")
-    nost = [x["code"] for x in o.get("now", []) if set(x.get("st") or {}) < {"5", "7", "8"}]
+    nost = [x["code"] for x in o.get("now", []) if not {"5", "8"} <= set(x.get("st") or {})]
     if nost:
         problems.append(f"{m}: no per-clause state for {nost[:5]} -> check clause_state in engine.py")
     tp, fp, fn = o.get("replay", [0, 0, 0])

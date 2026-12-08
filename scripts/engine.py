@@ -27,6 +27,9 @@ NEW_RULE = "20260810"  # disposal period was shortened from this day
 #    turnover >= k6t % and volume >= k6lots; PB >= k6x times the industry PB.
 #    Market and industry PE/PB are "weighted by issued shares"; wt = which reading (see below).
 #    The broker / big-investor alternative of item 4 can't be seen in public data.
+# 7: 6-day % over k34 (+20 points rule); the day before: short/margin ratio (券資比) >= k7[0] %,
+#    margin use >= k7[1] %, short use >= k7[2] %, and the ratio 4x+ its lowest of the 6 days up to
+#    the day before; not if that ratio fell from the day before it (rule art. 8).
 # small: TPEx companies under NT$80M capital (< 8M shares at NT$10) skip all market /
 #    industry comparisons (and the clause-3/6 volume floors).
 # exr: column of the ex-rights table to measure moves from; priv: leave private-placement
@@ -35,12 +38,12 @@ CFG = {
     "twse": dict(hi=32, mid=25, mid_ge=False, diff=50, pe_ind=60,
                  k2=[(30, 100, 85), (60, 130, 110), (90, 160, 135)], low5=None, ex1=(25, 20),
                  k34=25, k3m=5, k3mkt=4, k3min=(0.1, 500), k4t=10, k4gt=False, k4mkt=5,
-                 k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, small=0, exr=10, priv=True,
+                 k6pe=60, k6pb=6, k6t=5, k6lots=3000, k6x=4, k7=(20, 25, 15), small=0, exr=10, priv=True,
                  wt=dict(ipb="cap", mpb="mean", mpe="cap")),
     "tpex": dict(hi=30, mid=23, mid_ge=True, diff=40, pe_ind=65,
                  k2=[(30, 100, 80), (60, 140, 80), (90, 160, 80)], low5=[120, 180, 240], ex1=(27, 15),
                  k34=27, k3m=5, k3mkt=4, k3min=(1, 300), k4t=5, k4gt=True, k4mkt=3,
-                 k6pe=65, k6pb=4, k6t=5, k6lots=2000, k6x=2, small=8_000_000, exr=4, priv=False,
+                 k6pe=65, k6pb=4, k6t=5, k6lots=2000, k6x=2, k7=(10, 20, 10), small=8_000_000, exr=4, priv=False,
                  wt=dict(ipb="mean", mpb="mean", mpe="cap"))}
 CN = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
       "十一": 11, "十二": 12, "十三": 13, "十四": 14}
@@ -261,6 +264,18 @@ class Market:
         self.CF = np.c_[self.CF, self.CF[:, -1:]]
         self.PREV = PREV
         self.C, self.V, self.SH = C, V, SH
+        # margin and short balances / limits (lots): clause 7 uses the day before
+        mg = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"margin_{mkt}", "*.json"))}
+        MG = np.full((4, N, L + 1), nan)
+        for i, d in enumerate(D):
+            it = [(row[c], v) for c, v in (mg.get(d) or {}).items() if c in row]
+            if it:
+                MG[:, [k for k, _ in it], i] = np.array([v for _, v in it], float).T
+        with np.errstate(all="ignore"):
+            self.SMR = np.where(MG[0] > 0, MG[2] / MG[0] * 100, nan)   # 券資比 %
+            self.MUSE = np.where(MG[1] > 0, MG[0] / MG[1] * 100, nan)  # 融資使用率 %
+            self.SUSE = np.where(MG[3] > 0, MG[2] / MG[3] * 100, nan)  # 融券使用率 %
+        self.mg_day = np.array([d in mg for d in D] + [False])
         pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
         self.PE, self.PB = np.full((N, L + 1), nan), np.full((N, L + 1), nan)
         self.HASPE = np.zeros((N, L + 1), bool)
@@ -304,7 +319,7 @@ class Market:
                     m[row[c], idx[d]] = True
             return m
         self.K1, self.K18, self.K13 = flags(lambda ks: 1 in ks), flags(lambda ks: any(1 <= k <= 8 for k in ks)), flags(lambda ks: 13 in ks)
-        self.ACT = {k: flags(lambda ks, k=k: k in ks) for k in (2, 3, 4, 6)}
+        self.ACT = {k: flags(lambda ks, k=k: k in ks) for k in (2, 3, 4, 6, 7)}
         # clause 6 notices we can check: the ones that came by the industry-PB path (the big-trader
         # path can't be seen). TWSE names it; TPEx prints the multiple, and under 2x means the other path.
         def pb_path(t):
@@ -520,6 +535,23 @@ class Market:
             floor = (t > c["k4t"]) if c["k4gt"] else (t >= c["k4t"])
             return (V > 0) & (sh > 0) & self.big(r, i, P) & floor & mkt
 
+    def k7(self, r, i, P, V=None):
+        """Clause 7 (rule art. 8): big 6-day move and short selling swelling against margin buying.
+        Margin numbers are from the day before, so this part is known in advance."""
+        c, (rt, mu, su) = self.cfg, self.cfg["k7"]
+        j = np.asarray(i) - 1
+        with np.errstate(all="ignore"):
+            R1, R2 = self.at(self.SMR, r, j), self.at(self.SMR, r, j - 1)
+            lo = np.nanmin(np.stack([self.at(self.SMR, r, j - d) for d in range(6)]), axis=0)
+            mg = (R1 >= rt) & (self.at(self.MUSE, r, j) >= mu) & (self.at(self.SUSE, r, j) >= su) & (R1 >= 4 * lo) & ~(R1 < R2)
+            s = self.s6(r, i, P)
+            # art. 8 has no small-company exception, so compare with market and industry always
+            mk, im = self.avg6(r, i)
+            pe = self.at(self.PE, r, i - 1)
+            no_ind = np.isnan(im) | ((self.at(self.HASPE, r, i - 1) == 1) & (np.isnan(pe) | (pe >= c["pe_ind"])))
+            far = (np.abs(s - mk) >= 20) & (no_ind | (np.abs(s - im) >= 20))
+            return mg & (np.abs(s) > c["k34"]) & far
+
     def k6(self, r, i, P, V):
         """Clause 6 (rule art. 7), the industry-PB path. The broker / big-investor path can't be seen."""
         c = self.cfg
@@ -590,7 +622,8 @@ class Market:
         if "6" not in st and (not self.pe_day[T] or not self.HASPE[k, T] or math.isnan(self.PB[k, T])):
             st["6"] = ["nd", "沒有今天的本益比／淨值比資料"]
         st["5"] = ["unk", "要看當天券商買賣明細"]
-        st["7"] = ["unk", "要用融資融券資料，本站沒有抓"]
+        if not self.mg_day[T] or math.isnan(self.SMR[k, T]):
+            st["7"] = ["nd", "沒有今天的融資融券資料"]
         nm = x.get("name") or ""
         st["8"] = ["unk", "要看存託憑證溢折價"] if nm.endswith("-DR") else ["na", "只適用存託憑證（TDR）"]
         return st
@@ -710,7 +743,7 @@ class Market:
             ttp, tfp, tfn = ttp + int((pr & act).sum()), tfp + int((pr & ~act).sum()), tfn + int((act & ~pr).sum())
         # D) clauses 2/3/4/6 checked on history
         check, rep6 = {}, [0, 0]
-        for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 6), (6, self.k6, 6)):  # need 6 days of history
+        for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 6), (6, self.k6, 6), (7, self.k7, 8)):
             a = b = f = 0
             for i in range(start, T + 1):
                 ks = self.keys[i]
@@ -722,7 +755,7 @@ class Market:
                     g &= ~np.isnan(self.vol59(ks, np.full(len(ks), i)))
                 if k in (4, 6):
                     g &= ~np.isnan(self.sh(ks, i))
-                if k == 6 and not self.pe_day[i - 1]:
+                if k == 6 and not self.pe_day[i - 1] or k == 7 and not (self.mg_day[i - 1] and self.mg_day[i - 2]):
                     continue
                 ks, P, Vv = ks[g], P[g], Vv[g]
                 pr, ac, anyn = fn_(ks, i, P, Vv), (self.ACT6PB if k == 6 else self.ACT[k])[ks, i], self.ACT[k][ks, i]
@@ -760,6 +793,9 @@ class Market:
             x["r"] = runs(c0, lambda g: self.k1(k, T, g))  # exact passing closes, clause 1
             f2 = lambda g: self.k2(k, T + 1, g)
             x["k"] = {"2": {"up": price_range(c0, f2)[0], "r": runs(c0, f2)}}
+            if self.mg_day[T]:  # clause 7: today's margin numbers decide; the price decides the rest
+                f7 = lambda g: self.k7(k, T + 1, g)
+                x["k"]["7"] = {"r": runs(c0, f7)}
             for q, fn_ in ((3, self.k3), (4, self.k4), (6, self.k6)):
                 v = self.need_vol(q, k, T + 1)
                 if v:

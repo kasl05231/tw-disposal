@@ -251,7 +251,7 @@ class ClauseState(unittest.TestCase):
         k, T = M.row[M.S[0]], M.L - 1
         st = M.clause_state(k, T, "10日內6次", {"name": "測試", "close": 1.74, "lu": 1.91, "ld": 1.57})
         self.assertEqual(st["1"][0], "na")             # limit-up still under 5
-        self.assertEqual((st["5"][0], st["7"][0]), ("unk", "unk"))
+        self.assertEqual(st["5"][0], "unk")
         self.assertEqual(st["8"][0], "na")             # not a TDR
         st = M.clause_state(k, T, "10日內6次", {"name": "測試", "close": 4.8, "lu": 5.28, "ld": 4.32})
         self.assertEqual(st["1"][0], "note")           # closes of 5+ count
@@ -272,6 +272,34 @@ class ClauseState(unittest.TestCase):
         self.assertNotIn("只剩 ⑤⑦", page)  # say per clause instead
         for label in ("'成立'", "'待量'", "'不符'", "'缺資料'", "'不適用'", "'無法預判'"):
             self.assertIn(label, page)
+
+
+class Clause7(unittest.TestCase):
+    """Clause 7 from rule art. 8, with the margin numbers of the day before set by hand."""
+
+    def at(self, mkt, ratio, muse, suse, low, before):
+        M = market(mkt)
+        k, i = M.row[M.S[0]], M.L  # tomorrow; margin data of day L-1
+        keep = {n: getattr(M, n).copy() for n in ("SMR", "MUSE", "SUSE")}
+        self.addCleanup(lambda: [setattr(M, n, v) for n, v in keep.items()])
+        M.s6 = lambda r, i_, P: np.float64(40.0)          # 6-day move, big enough
+        M.avg6 = lambda r, i_: (np.float64(0.0), np.nan)  # flat market, no industry test
+        self.addCleanup(lambda: [M.__dict__.pop(n, None) for n in ("s6", "avg6")])
+        M.SMR[k, i - 6:i] = low
+        M.SMR[k, i - 2], M.SMR[k, i - 1] = before, ratio
+        M.MUSE[k, i - 1], M.SUSE[k, i - 1] = muse, suse
+        return bool(M.k7(k, i, np.float64(100.0)))
+
+    def test_twse_thresholds(self):
+        self.assertTrue(self.at("twse", 20, 25, 15, 5, 10))       # all just met
+        self.assertFalse(self.at("twse", 19.9, 25, 15, 4.9, 10))  # ratio under 20%
+        self.assertFalse(self.at("twse", 20, 24.9, 15, 5, 10))    # margin use under 25%
+        self.assertFalse(self.at("twse", 20, 25, 14.9, 5, 10))    # short use under 15%
+        self.assertFalse(self.at("twse", 20, 25, 15, 5.1, 10))    # not 4x the 6-day low
+
+    def test_tpex_thresholds_and_falling_ratio(self):
+        self.assertTrue(self.at("tpex", 10, 20, 10, 2.5, 5))
+        self.assertFalse(self.at("tpex", 10, 20, 10, 2.5, 10.1))  # ratio fell from the day before
 
 
 class PageScript(unittest.TestCase):

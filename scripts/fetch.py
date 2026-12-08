@@ -37,6 +37,8 @@ SCHEMA = {
     "px_tpex": {0: "代號", 1: "名稱", 2: "收盤", 4: "開盤", 8: "成交股數", 15: "發行股數"},
     "pe_twse": {0: "證券代號", 5: "本益比", 6: "股價淨值比"},
     "pe_tpex": {0: "股票代號", 2: "本益比", 6: "股價淨值比"},
+    "margin_twse": {0: "代號", 6: "今日餘額", 7: "限額", 12: "今日餘額", 13: "限額"},
+    "margin_tpex": {0: "代號", 6: "資餘額", 9: "資限額", 14: "券餘額", 17: "券限額"},
 }
 STATUS = {}  # source -> "ok" / "fail: ..." / "schema: ..." (saved to data/raw/fetch_status.json)
 
@@ -301,6 +303,19 @@ def one_day(d):
             rows = stock(table(get_json(url, method), f"pe_{mkt}"))
             if rows:  # [PE, PB]
                 save(p, {r[0]: [num(r[cols[0]]), num(r[cols[1]])] for r in rows})
+    # margin / short balances and limits, for clause 7: [margin, margin limit, short, short limit] (lots)
+    for mkt, url, method, cols in (
+            ("twse", f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={d}&selectType=ALL&response=json", "GET", (6, 7, 12, 13)),
+            ("tpex", f"https://www.tpex.org.tw/www/zh-tw/margin/balance?date={ds}&response=json", "POST", (6, 9, 14, 17))):
+        p = os.path.join(RAW, f"margin_{mkt}", d + ".json")
+        if not os.path.exists(p):
+            print("margin", mkt, d, flush=True)
+            j = get_json(url, method)
+            if mkt == "twse":  # the per-stock table is the one that starts with 代號
+                j = next((t for t in j.get("tables", []) if (t.get("fields") or [""])[0] == "代號"), {})
+            rows = stock(table(j, f"margin_{mkt}"))
+            if rows:
+                save(p, {r[0]: [num(r[c]) for c in cols] for r in rows})
 
 
 if __name__ == "__main__":

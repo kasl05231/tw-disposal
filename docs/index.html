@@ -237,17 +237,18 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
       <tr><th>③ 量暴增</th><td><span class="ok">照條文算</span>：6 日漲跌、成交量達 60 日均量 5 倍以上，且這個倍數比全市場平均倍數高 4 以上、週轉率／張數下限。</td></tr>
       <tr><th>④ 週轉率</th><td><span class="ok">照條文算</span>：6 日漲跌、週轉率門檻（上市 10% 以上、上櫃超過 5%）且比全市場平均高（上市 5、上櫃 3 個百分點）。</td></tr>
       <tr><th>⑥ 本益比</th><td><span class="pt">部分</span>：本益比、淨值比、週轉率、張數、比產業淨值比這條路照條文算；「券商或大戶買賣超過 1 億」這條路看不到。條文只寫「依發行單位數加權」，沒寫公式，我們選和歷史公告最吻合的算法。</td></tr>
-      <tr><th>⑤ ⑦ ⑧</th><td><span class="no">算不到</span>：券商集中、融資券、TDR 溢價，要看當天交易明細，公開資料沒有。</td></tr>
+      <tr><th>⑦ 融資融券</th><td><span class="ok">照條文算</span>：6 日漲跌、前一日券資比、融資與融券使用率、券資比比 6 日最低放大 4 倍、券資比下降不適用。融資券是前一天的數字，事先就知道。</td></tr>
+      <tr><th>⑤ ⑧</th><td><span class="no">算不到</span>：⑤ 券商集中要看當天交易明細，公開資料沒有；⑧ 只適用 TDR。</td></tr>
       <tr><th>處置規則</th><td><span class="ok">照條文算</span>：連 3 日①、連 5 日、10 日 6 次、30 日 12 次；處置 5 個營業日，只有「連 3 日①／連 5 日」且期間內有⑬當沖注意才是 7 個營業日。</td></tr>
     </table></div>
     <p class="note">②③④ 的全市場、同類股平均：過去的日子用當天實際數字；預估明天時用最新已知數字。依據：證交所、櫃買中心「公布或通知注意交易資訊暨處置作業要點」第四條異常標準之詳細數據（115.08.03）及第六條。每天用過去 9 個月的官方公告逐款核對（含漏判、誤判數）。</p></div>
 </section>
 
-<footer class="wrap"><span id="ver"></span><br>資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>觸發價照官方條文推算（⑤⑦⑧、⑥ 的券商／大戶那條看不到）；僅供參考，不是買賣建議，請以官方公告為準</footer>
+<footer class="wrap"><span id="ver"></span><br>資料：臺灣證券交易所、證券櫃檯買賣中心 · 每個交易日晚上自動更新<br>觸發價照官方條文推算（⑤⑧、⑥ 的券商／大戶那條看不到）；僅供參考，不是買賣建議，請以官方公告為準</footer>
 
 <script>
 {
-const UI='f01bc674'; // page version: a hash of this file, written by scripts/engine.py
+const UI='b4dc682b'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -333,7 +334,7 @@ function render(J){
       if(s&&s[0]!=='note'){out.push({q,s:s[0],t:s[1]});continue;}
       const o=q===1?{r:x.r,up:x.up,dn:x.dn}:K[q];
       if(!o||!rr(x,o).length){out.push({q,s:'no',t:'漲停到跌停都不到'});continue;}
-      const t=ptxt(x,o), price=t===''?'價格不限':'收 '+t, note=s?'，'+s[1]:'';
+      const t=ptxt(x,o), price=t===''?'任何收盤都達標（估算）':'收 '+t, note=s?'，'+s[1]:'';
       if(o.lots) out.push({q,s:'pv',t:`${price}，量 ≥ ${o.lots.toLocaleString()} 張${q===6?`${K['6y']?'，今天已中':''}；券商／大戶那條看不到`:''}`});
       else out.push({q,s:'ok',t:price+note});}
     return out;};
@@ -364,7 +365,7 @@ function render(J){
   const trig=x=>{const o=opts(x);
     if(!o.length) return `<span class="sub">${x.rule==='連續3日第1款'?'① 不符':(noneLine(x)||'不符')}</span>`;
     const f=o[0], R=rr(x,f), any=R.length===1&&R[0][0]<=x.ld&&R[0][1]>=x.lu;
-    const pr=any?'價格不限':R.map(([a,b])=>a<=x.ld?`≤${f2(b)}`:b>=x.lu?`≥${f2(a)}`:`${f2(a)}～${f2(b)}`).join(' 或 ');
+    const pr=any?'任何收盤都達標':R.map(([a,b])=>a<=x.ld?`≤${f2(b)}`:b>=x.lu?`≥${f2(a)}`:`${f2(a)}～${f2(b)}`).join(' 或 ');
     const pc=!any&&R.length===1?` <span class="sub">${R[0][0]<=x.ld?pct((R[0][1]/x.close-1)*100,1):pct((R[0][0]/x.close-1)*100,1)}</span>`.replace('>0.0%<','>平盤<').replace('>+0.0%<','>平盤<'):'';
     return `<em>${NUM(f.k)}</em> <b>${pr}</b>${pc}${f.lots?` <b>量≥${f.lots.toLocaleString()}張</b>`:''}${o.length>1?` <span class="sub">+${o.length-1}</span>`:''}`;};
   const when=x=>{const w=x.when;
@@ -420,16 +421,16 @@ function render(J){
   const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
   const HD=t=>['#',t];
   const L=[
-    HD('上線後實績（每天事前存下的名單）'),
+    HD('事前預測的實績（真正的預測準確率）'),
     ['差 1 次 → 隔天真的處置', fh[1]?`${rate(fh)}%`:'累積中', fh[1]?`${fh[0]}/${fh[1]}，樣本還少`:'從下一個交易日開始算'],
     HD('歷史回測（用過去資料重算，不是事前預測）'),
     ['收平盤就觸發 → 隔天處置', rate(bt('A_flat'))+'%', `${bt('A_flat')[0]}/${bt('A_flat')[1]}，回測`],
     ['要漲 3% 以內', rate(bt('A_le3'))+'%', '回測'],
     ['要漲 3～10%', rate(sum2(bt('A_3to6'),bt('A_6to10')))+'%', '回測'],
     ['所有「差 1 次」', rate(h1)+'%', `${h1[0]}/${h1[1]}，回測`],
-    HD('規則與條款重算（檢查算法，不是預測）'),
+    HD('已知當天公告後重算（只檢查算法有沒有寫對，不是預測準確率）'),
     ['處置規則重算吻合實際處置', `${rp[0]}/${rp[1]}`, '次'],
-    ...[[2,'② 長期漲幅'],[3,'③ 成交量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比＋淨值比（大戶那條不算）']].map(([k,l])=>{const a=W.clauseCheck?.[k],b=X.clauseCheck?.[k]; if(!a||!b) return null; const tp=a[0]+b[0],fn=a[2]+b[2]; return [l+' 抓到官方公告', rate([tp,tp+fn])+'%', `${tp}/${tp+fn}，回測`];}).filter(Boolean),
+    ...[[2,'② 長期漲幅'],[3,'③ 成交量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比＋淨值比（大戶那條不算）'],[7,'⑦ 融資融券']].map(([k,l])=>{const a=W.clauseCheck?.[k],b=X.clauseCheck?.[k]; if(!a||!b) return null; const tp=a[0]+b[0],fn=a[2]+b[2]; return [l+' 抓到官方公告', rate([tp,tp+fn])+'%', `${tp}/${tp+fn}，回測`];}).filter(Boolean),
     ...(W.clauseCheck?.rep6?[['⑥ 今天中、明天再中', rate(sum2(W.clauseCheck.rep6,X.clauseCheck.rep6))+'%', '條件也成立時，回測']]:[]),
   ];
   $('#l4').innerHTML=L.filter(Boolean).map(([a,b,c])=>a==='#'?`<div class="hd">${b}</div>`:`<div class="li"><span>${a}</span><span class="r num"><b style="font-weight:600">${b}</b><small>${c}</small></span></div>`).join('');
