@@ -156,14 +156,14 @@ footer{padding:40px 0 56px;font-size:12px;color:var(--sub);text-align:center;lin
 --rule:light-dark(#14181d,#e6eaef);--blue:light-dark(#1d4b86,#93b6e8);--mark:light-dark(#1d4b86,#93b6e8);
 --red:light-dark(#c0141c,#ff6b5e);--green:light-dark(#1d7a3a,#5fc27a);--orange:light-dark(#8a5a00,#e0b050);
 --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
---f-head:"Noto Serif TC","Source Han Serif TC","Songti TC","PMingLiU","MingLiU",serif}
+--f-head:var(--f-body)}
 html{overflow-x:clip}
 button:active,.tr:active{opacity:.7}button:disabled{opacity:.4;cursor:default}
 body{font-family:var(--f-body)}
 h1,h2,h3,.nm,.wl h2,.tabs button,.pr{font-family:var(--f-head)}
 header{padding:28px 0 0;text-align:left}
 
-header h1{font-size:clamp(30px,8vw,44px);font-weight:900;letter-spacing:.02em;text-wrap:balance;overflow-wrap:break-word;min-width:0}
+header h1{font-size:clamp(30px,8vw,44px);font-weight:800;letter-spacing:0;text-wrap:balance;overflow-wrap:break-word;min-width:0}
 .nw{white-space:nowrap}
 .meta{border-top:1px solid var(--rule);border-bottom:3px double var(--rule);margin-top:10px;padding:6px 0 10px;font-size:13px}
 .meta a,.detail a,.trend,.pop a,.more,.add button,.lnk{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
@@ -247,7 +247,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='c6ad2a55'; // page version: a hash of this file, written by scripts/engine.py
+const UI='f01bc674'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -281,7 +281,7 @@ function render(J){
       location.replace(location.pathname+'?'+q+location.hash);return;}}
   else if(/[?&]v=/.test(location.search)){const q=new URLSearchParams(location.search); q.delete('v');  // tidy: drop only v=
     history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:'')+location.hash);}
-  $('#ver').textContent=`介面 ${UI} · 資料 ${J.generated}`;
+  $('#ver').textContent=`資料更新：${md(J.generated.slice(0,10).replace(/-/g,''))} ${J.generated.slice(11)}`;
   const W=J.twse, X=J.tpex, O=J.official;
   const bt=k=>sum2(W.bt[k],X.bt[k]);
   // next weekday after the data date (holidays not handled)
