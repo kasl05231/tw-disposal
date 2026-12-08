@@ -6,11 +6,11 @@
 
 | | commit | 說明 |
 |---|---|---|
-| 修改前基準 | `3e6ab96`（tag `baseline-before-clause7`） | 回測數字存在 `data/baseline/3e6ab96.json` |
+| 修改前基準 | `3e6ab96` | 回測數字存在 `data/baseline/3e6ab96.json` |
 | 第一版 ⑦ | `69ab1ce` | 抓融資融券資料、初版 ⑦ |
 | 本次完成 | `02c7dc9` | ⑦ 完整處理、統計分開、測試 |
 
-比較方式：`git diff baseline-before-clause7 02c7dc9 -- scripts tests docs/index.html`
+比較方式：`git diff 3e6ab96 02c7dc9 -- scripts tests docs/index.html`
 
 ## 修改檔案
 
