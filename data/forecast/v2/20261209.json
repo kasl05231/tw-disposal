@@ -1,0 +1,108 @@
+[
+{
+"published": "2026-12-08 22:39",
+"target": "20261209",
+"dataDate": {
+"twse": "20261208",
+"tpex": "20261208"
+},
+"list": [
+{
+"m": "tpex",
+"code": "3491",
+"name": "昇達科",
+"n": 1,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "5490",
+"name": "同亨",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6245",
+"name": "立端",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6590",
+"name": "普鴻",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6865",
+"name": "偉康科技",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6870",
+"name": "騰雲",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "8155",
+"name": "博智",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8234",
+"name": "新漢",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8291",
+"name": "尚茂",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2314",
+"name": "台揚",
+"n": 2,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6225",
+"name": "天瀚",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6272",
+"name": "驊陞",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+}
+]
+}
+]
