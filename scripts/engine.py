@@ -272,9 +272,13 @@ class Market:
             if it:
                 MG[:, [k for k, _ in it], i] = np.array([v for _, v in it], float).T
         with np.errstate(all="ignore"):
-            self.SMR = np.where(MG[0] > 0, MG[2] / MG[0] * 100, nan)   # 券資比 %
+            # 券資比 %: short / margin balance. No margin and no short -> 0; short with no margin -> unknown
+            self.SMR = np.where(MG[0] > 0, MG[2] / MG[0] * 100, np.where((MG[0] == 0) & (MG[2] == 0), 0.0, nan))
             self.MUSE = np.where(MG[1] > 0, MG[0] / MG[1] * 100, nan)  # 融資使用率 %
             self.SUSE = np.where(MG[3] > 0, MG[2] / MG[3] * 100, nan)  # 融券使用率 %
+            day = np.array([d in mg for d in D] + [False])
+            # no margin trading: both limits 0, or not in that day's margin list at all
+            self.NOCREDIT = ((MG[1] == 0) & (MG[3] == 0)) | (np.isnan(MG[0]) & np.isnan(MG[2]) & day)
         self.mg_day = np.array([d in mg for d in D] + [False])
         pe = {os.path.basename(f)[:8]: load(f) for f in glob.glob(os.path.join(RAW, f"pe_{mkt}", "*.json"))}
         self.PE, self.PB = np.full((N, L + 1), nan), np.full((N, L + 1), nan)
@@ -535,15 +539,34 @@ class Market:
             floor = (t > c["k4t"]) if c["k4gt"] else (t >= c["k4t"])
             return (V > 0) & (sh > 0) & self.big(r, i, P) & floor & mkt
 
-    def k7(self, r, i, P, V=None):
-        """Clause 7 (rule art. 8): big 6-day move and short selling swelling against margin buying.
-        Margin numbers are from the day before, so this part is known in advance."""
-        c, (rt, mu, su) = self.cfg, self.cfg["k7"]
+    def k7_margin(self, r, i):
+        """The margin part of clause 7 for day i, from days i-1 back (published the evening before,
+        so it is known in advance). Returns (met, known). known is False when a needed number is
+        missing (no data, short with no margin, under 6 days of history) or the stock has no margin
+        trading: then the clause can't be judged, never "not met"."""
+        rt, mu, su = self.cfg["k7"]
         j = np.asarray(i) - 1
         with np.errstate(all="ignore"):
-            R1, R2 = self.at(self.SMR, r, j), self.at(self.SMR, r, j - 1)
-            lo = np.nanmin(np.stack([self.at(self.SMR, r, j - d) for d in range(6)]), axis=0)
-            mg = (R1 >= rt) & (self.at(self.MUSE, r, j) >= mu) & (self.at(self.SUSE, r, j) >= su) & (R1 >= 4 * lo) & ~(R1 < R2)
+            six = np.stack([self.at(self.SMR, r, j - d) for d in range(6)])  # T-1 .. T-6
+            R1, R2 = six[0], six[1]
+            mf, sf = self.at(self.MUSE, r, j), self.at(self.SUSE, r, j)
+            known = ~np.isnan(six).any(axis=0) & ~np.isnan(mf) & ~np.isnan(sf) & (np.asarray(j) >= 5)
+            lo = six.min(axis=0)
+            base = (R1 >= rt) & (mf >= mu) & (sf >= su) & ~(R1 < R2)  # T-1 below T-2: not applicable
+            # "4x the lowest of the 6 days" (the lowest includes T-1 itself: 從當日之前一個營業日起).
+            # A low of 0 makes the multiple a division by zero: can't judge, but only matters when
+            # everything else is met (騰輝 4/22 had a low of 0 and was not noticed).
+            known &= ~(base & (lo <= 0))
+            met = base & (R1 >= 4 * lo)
+            nocredit = self.at(self.NOCREDIT, r, j)  # no margin trading at all: known, clause can't apply
+            return met & known & ~nocredit, known | nocredit
+
+    def k7(self, r, i, P, V=None):
+        """Clause 7 (rule art. 8): big 6-day move and short selling swelling against margin buying.
+        Unknown margin data gives False here; clause_state and the check report it as unknown."""
+        c = self.cfg
+        mg, _ = self.k7_margin(r, i)
+        with np.errstate(all="ignore"):
             s = self.s6(r, i, P)
             # art. 8 has no small-company exception, so compare with market and industry always
             mk, im = self.avg6(r, i)
@@ -622,11 +645,29 @@ class Market:
         if "6" not in st and (not self.pe_day[T] or not self.HASPE[k, T] or math.isnan(self.PB[k, T])):
             st["6"] = ["nd", "沒有今天的本益比／淨值比資料"]
         st["5"] = ["unk", "要看當天券商買賣明細"]
-        if not self.mg_day[T] or math.isnan(self.SMR[k, T]):
-            st["7"] = ["nd", "沒有今天的融資融券資料"]
+        st["7"] = self.k7_state(k, T)
         nm = x.get("name") or ""
         st["8"] = ["unk", "要看存託憑證溢折價"] if nm.endswith("-DR") else ["na", "只適用存託憑證（TDR）"]
         return st
+
+    def k7_state(self, k, T):
+        """Clause 7 for day T+1, margin part (known tonight) said apart from the price part."""
+        rt, mu, su = self.cfg["k7"]
+        if not self.mg_day[T]:
+            return ["nd", "沒有今天的融資融券資料"]
+        if self.NOCREDIT[k, T]:
+            return ["na", "不能融資融券（限額為 0 或不在信用交易名單）"]
+        met, known = self.k7_margin(k, T + 1)
+        R1, mf, sf = (float(a[k, T]) for a in (self.SMR, self.MUSE, self.SUSE))
+        lo = float(np.min(self.SMR[k, max(T - 5, 0):T + 1]))
+        if not known:
+            if lo == 0 and not np.isnan(self.SMR[k, max(T - 5, 0):T + 1]).any():
+                return ["nd", "近 6 日最低券資比是 0，放大倍數算不出來"]
+            return ["nd", "融資融券資料不全（缺值、近 6 日不足或有券無資）"]
+        v = f"今天券資比 {R1:.1f}%（門檻 {rt}%、6 日最低 {lo:.1f}% 的 4 倍），融資使用率 {mf:.1f}%（{mu}%），融券使用率 {sf:.1f}%（{su}%）"
+        if float(self.SMR[k, T]) < float(self.SMR[k, T - 1]):
+            v += "；券資比比前一天低，不適用"
+        return ["note", "融資券條件已符合（已確定）：" + v] if met else ["no", "融資券條件不符（已確定）：" + v]
 
     def seven_days(self, rule, k, T, n, last):
         """Disposal is 7 days (not 5) only when it comes from "clause 1 three days in a row" or
@@ -742,7 +783,7 @@ class Market:
             pr, act = self.k1(ks, t, P), self.K1[ks, t + 1]
             ttp, tfp, tfn = ttp + int((pr & act).sum()), tfp + int((pr & ~act).sum()), tfn + int((act & ~pr).sum())
         # D) clauses 2/3/4/6 checked on history
-        check, rep6 = {}, [0, 0]
+        check, rep6, unk7 = {}, [0, 0], 0
         for k, fn_, start in ((2, self.k2, 90), (3, self.k3, 60), (4, self.k4, 6), (6, self.k6, 6), (7, self.k7, 8)):
             a = b = f = 0
             for i in range(start, T + 1):
@@ -757,6 +798,10 @@ class Market:
                     g &= ~np.isnan(self.sh(ks, i))
                 if k == 6 and not self.pe_day[i - 1] or k == 7 and not (self.mg_day[i - 1] and self.mg_day[i - 2]):
                     continue
+                if k == 7:  # rows whose margin numbers are missing can't be judged: count, don't score
+                    kn = self.k7_margin(ks, i)[1]
+                    unk7 += int((g & ~kn).sum())
+                    g &= kn
                 ks, P, Vv = ks[g], P[g], Vv[g]
                 pr, ac, anyn = fn_(ks, i, P, Vv), (self.ACT6PB if k == 6 else self.ACT[k])[ks, i], self.ACT[k][ks, i]
                 a, b, f = a + int((pr & ac).sum()), b + int((pr & ~anyn).sum()), f + int((ac & ~pr).sum())
@@ -765,6 +810,7 @@ class Market:
                     rep6 = [rep6[0] + int((y & anyn).sum()), rep6[1] + int(y.sum())]
             check[k] = [a, b, f]
         check["rep6"] = rep6
+        check["unk7"] = unk7
         # E) today's lists
         kt, why = {}, {}
         for code, d, ks, text in self.notices:
@@ -793,7 +839,8 @@ class Market:
             x["r"] = runs(c0, lambda g: self.k1(k, T, g))  # exact passing closes, clause 1
             f2 = lambda g: self.k2(k, T + 1, g)
             x["k"] = {"2": {"up": price_range(c0, f2)[0], "r": runs(c0, f2)}}
-            if self.mg_day[T]:  # clause 7: today's margin numbers decide; the price decides the rest
+            met7, known7 = self.k7_margin(k, T + 1)
+            if known7 and met7:  # clause 7: margin part already met; the price decides the rest
                 f7 = lambda g: self.k7(k, T + 1, g)
                 x["k"]["7"] = {"r": runs(c0, f7)}
             for q, fn_ in ((3, self.k3), (4, self.k4), (6, self.k6)):
@@ -871,6 +918,7 @@ class Market:
             watch[c] = [nm, int(n3[k]), c10, run, sorted(kt.get(c, [])), t1["up"] if t1 else None,
                         len(allnot.get(c, ())), last_not.get(c)]
         return {"date": D[T], "days": L, "first": D[0], "gaps": self.gaps, "replay": [tp, fp, fn], "clauseCheck": check,
+                "replayRange": [D[30], D[T]], "exante": [h1, n1 - h1, tot - rec], "exanteRange": [D[31], D[T]],
                 "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
                 "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": self.stats(),
                 "btFrom": D[30] if L > 30 else None, "watch": watch, "next": nxt, "mkt": round(float(self.mk[T]), 2)}
@@ -1008,6 +1056,27 @@ def archive(out, vdir=None):
     return vers
 
 
+def live_stats(out, res, vdir=None):
+    """Every list we really published ahead of time (archive), scored per market:
+    [TP, FP, FN, first day, last day, days]. Stocks already in disposal when predicted are left out."""
+    vdir = vdir or os.path.join(ROOT, "data", "forecast", "v2")
+    known = min(out[m]["date"] for m in ("twse", "tpex"))
+    st = {m: [0, 0, 0, None, None, 0] for m in ("twse", "tpex")}
+    for f in sorted(glob.glob(os.path.join(vdir, "*.json"))):
+        target = os.path.basename(f)[:8]
+        vers = load(f, [])
+        if target > known or not vers:
+            continue
+        last = vers[-1]
+        for m in st:
+            pub = {c for c, p in res[m]["punish"] if p == target}
+            pred = {y["code"] for y in last["list"] if y["m"] == m and y["n"] == 1 and not y.get("inDisp")}
+            a = st[m]
+            a[0] += len(pred & pub); a[1] += len(pred - pub); a[2] += len(pub - pred)
+            a[3] = a[3] or target; a[4] = target; a[5] += 1
+    return st
+
+
 def verify(out, res, vdir=None):
     """Last trading day's check: the list published for it vs the official disposals that day.
     Uses the newest target day whose disposals are already known in both markets."""
@@ -1089,6 +1158,7 @@ def main():
     out["forward"] = forward_track(out, res)
     archive(out)
     out["verify"] = verify(out, res)
+    out["live"] = live_stats(out, res)
     os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
     for name, obj in (("data.json", out), ("series.json", {m: res[m]["series"] for m in res})):
         with open(os.path.join(ROOT, "docs", name), "wb") as f:

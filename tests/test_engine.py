@@ -302,6 +302,60 @@ class Clause7(unittest.TestCase):
         self.assertFalse(self.at("tpex", 10, 20, 10, 2.5, 10.1))  # ratio fell from the day before
 
 
+class Clause7Data(unittest.TestCase):
+    """Missing or odd margin data gives "can't judge", never "not met"."""
+
+    def setup(self, mkt="twse"):
+        M = market(mkt)
+        k, T = M.row[M.S[0]], M.L - 1
+        keep = {n: getattr(M, n).copy() for n in ("SMR", "MUSE", "SUSE", "NOCREDIT", "mg_day")}
+        self.addCleanup(lambda: [setattr(M, n, v) for n, v in keep.items()])
+        M.mg_day[:] = True
+        M.SMR[k, T - 6:T + 1], M.MUSE[k, T], M.SUSE[k, T], M.NOCREDIT[k, T] = 5.0, 30.0, 20.0, False
+        return M, k, T
+
+    def test_missing_day_in_the_six_is_unknown(self):
+        M, k, T = self.setup()
+        M.SMR[k, T - 3] = np.nan
+        self.assertEqual(M.k7_margin(k, T + 1), (False, False))
+        self.assertEqual(M.k7_state(k, T)[0], "nd")
+
+    def test_no_data_today_is_unknown(self):
+        M, k, T = self.setup()
+        M.mg_day[T] = False
+        self.assertEqual(M.k7_state(k, T)[0], "nd")
+
+    def test_no_margin_trading_is_not_applicable(self):
+        M, k, T = self.setup()
+        M.NOCREDIT[k, T] = True
+        self.assertEqual(M.k7_state(k, T)[0], "na")
+
+    def test_known_and_met_vs_known_and_not_met(self):
+        M, k, T = self.setup()
+        M.SMR[k, T] = 20.0  # 4x the 6-day low of 5, at the 20% line, not below the day before
+        self.assertEqual(M.k7_state(k, T)[0], "note")  # met: only the price part is left
+        M.SMR[k, T] = 19.9
+        self.assertEqual(M.k7_state(k, T)[0], "no")
+
+    def test_short_with_no_margin_is_unknown(self):
+        M, k, T = self.setup()
+        M.SMR[k, T] = np.nan  # how a short balance with zero margin balance is stored
+        self.assertEqual(M.k7_state(k, T)[0], "nd")
+
+
+class Calendar(unittest.TestCase):
+    """Next trading day skips weekends and holidays in a row."""
+
+    def test_long_holiday(self):
+        saved = set(e.HOL)
+        self.addCleanup(lambda: (e.HOL.clear(), e.HOL.update(saved)))
+        e.HOL.clear()
+        e.HOL.update({"20270208", "20270209", "20270210", "20270211", "20270212"})  # a week off (Lunar New Year)
+        self.assertEqual(e.next_trading("20270205"), "20270215")  # Fri -> next Mon after the week
+        self.assertEqual(e.next_trading("20261204"), "20261207")  # plain weekend
+        self.assertEqual(e.trading_days_between("20270205", "20270216"), 3)
+
+
 class PageScript(unittest.TestCase):
     """The page's script must parse; a typo there leaves the site blank."""
 

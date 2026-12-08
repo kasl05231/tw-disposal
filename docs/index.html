@@ -141,6 +141,8 @@ details[open]>.row::after{transform:rotate(45deg)}
 .cs{font-weight:600;margin-right:8px}.cst{font-size:12px;padding:1px 7px;border-radius:9px;background:var(--sep);color:var(--sub)}
 .cst.ok{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--red)}.cst.pv{background:color-mix(in srgb,var(--orange) 15%,transparent);color:var(--orange)}
 .cd{font-size:13px;color:var(--sub);margin-top:3px;line-height:1.5}
+.mt{width:100%;border-collapse:collapse;font-size:13px;margin:4px 0 12px}.mt th,.mt td{padding:6px 6px;border-top:1px solid var(--sep);text-align:right;white-space:nowrap}.mt th{text-align:left;font-weight:600}.mt th small{display:block;font-weight:400;font-size:12px;color:var(--sub);white-space:normal}.mt th{white-space:normal}
+#l4{overflow-x:auto}
 .rt{width:100%;border-collapse:collapse;font-size:13px;line-height:1.45}
 .rt td,.rt th{padding:9px 12px;border-top:.5px solid var(--line,var(--sep));text-align:left;vertical-align:top}
 .rt tr:first-child td,.rt tr:first-child th{border-top:0}
@@ -248,7 +250,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='b4dc682b'; // page version: a hash of this file, written by scripts/engine.py
+const UI='20d8806b'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -334,7 +336,7 @@ function render(J){
       if(s&&s[0]!=='note'){out.push({q,s:s[0],t:s[1]});continue;}
       const o=q===1?{r:x.r,up:x.up,dn:x.dn}:K[q];
       if(!o||!rr(x,o).length){out.push({q,s:'no',t:'漲停到跌停都不到'});continue;}
-      const t=ptxt(x,o), price=t===''?'任何收盤都達標（估算）':'收 '+t, note=s?'，'+s[1]:'';
+      const t=ptxt(x,o), price=t===''?'估算全價域達標（在目前大盤及同類股漲跌幅假設下成立，不代表官方確定處置）':'收 '+t, note=s?'，'+s[1]:'';
       if(o.lots) out.push({q,s:'pv',t:`${price}，量 ≥ ${o.lots.toLocaleString()} 張${q===6?`${K['6y']?'，今天已中':''}；券商／大戶那條看不到`:''}`});
       else out.push({q,s:'ok',t:price+note});}
     return out;};
@@ -365,7 +367,7 @@ function render(J){
   const trig=x=>{const o=opts(x);
     if(!o.length) return `<span class="sub">${x.rule==='連續3日第1款'?'① 不符':(noneLine(x)||'不符')}</span>`;
     const f=o[0], R=rr(x,f), any=R.length===1&&R[0][0]<=x.ld&&R[0][1]>=x.lu;
-    const pr=any?'任何收盤都達標':R.map(([a,b])=>a<=x.ld?`≤${f2(b)}`:b>=x.lu?`≥${f2(a)}`:`${f2(a)}～${f2(b)}`).join(' 或 ');
+    const pr=any?'估算全價域達標':R.map(([a,b])=>a<=x.ld?`≤${f2(b)}`:b>=x.lu?`≥${f2(a)}`:`${f2(a)}～${f2(b)}`).join(' 或 ');
     const pc=!any&&R.length===1?` <span class="sub">${R[0][0]<=x.ld?pct((R[0][1]/x.close-1)*100,1):pct((R[0][0]/x.close-1)*100,1)}</span>`.replace('>0.0%<','>平盤<').replace('>+0.0%<','>平盤<'):'';
     return `<em>${NUM(f.k)}</em> <b>${pr}</b>${pc}${f.lots?` <b>量≥${f.lots.toLocaleString()}張</b>`:''}${o.length>1?` <span class="sub">+${o.length-1}</span>`:''}`;};
   const when=x=>{const w=x.when;
@@ -417,24 +419,26 @@ function render(J){
   const cur=[...W.cur.map(x=>({...x,m:'twse'})),...X.cur.map(x=>({...x,m:'tpex'}))].sort((a,b)=>(a.end||'').localeCompare(b.end||'')||a.code.localeCompare(b.code)); // ending soonest first, then code
   $('#l3').innerHTML=cur.map(x=>`<div class="li"><span><b style="font-weight:600">${esc(x.name)}</b> <span class="sub" style="font-size:13px">${esc(x.code)} ${MK[x.m]}</span></span><span class="r num">${x.left!=null?`還剩 ${x.left} 天`:esc(x.period)}<small>${x.start?md(x.start)+'～':''}${x.end?md(x.end):''}${x.out?'，'+md(x.out)+' 出關':''} · ${esc(x.measure)}</small></span></div>`).join('')||'<div class="empty">目前沒有</div>';
 
-  const h1=sum2(W.hit1,X.hit1), fw=J.forward||[], fh=fw.reduce((a,r)=>[a[0]+r.hit,a[1]+r.n],[0,0]);
-  const rp=[W.replay[0]+X.replay[0], W.replay[0]+X.replay[0]+W.replay[2]+X.replay[2]];
-  const HD=t=>['#',t];
-  const L=[
-    HD('事前預測的實績（真正的預測準確率）'),
-    ['差 1 次 → 隔天真的處置', fh[1]?`${rate(fh)}%`:'累積中', fh[1]?`${fh[0]}/${fh[1]}，樣本還少`:'從下一個交易日開始算'],
-    HD('歷史回測（用過去資料重算，不是事前預測）'),
-    ['收平盤就觸發 → 隔天處置', rate(bt('A_flat'))+'%', `${bt('A_flat')[0]}/${bt('A_flat')[1]}，回測`],
-    ['要漲 3% 以內', rate(bt('A_le3'))+'%', '回測'],
-    ['要漲 3～10%', rate(sum2(bt('A_3to6'),bt('A_6to10')))+'%', '回測'],
-    ['所有「差 1 次」', rate(h1)+'%', `${h1[0]}/${h1[1]}，回測`],
-    HD('已知當天公告後重算（只檢查算法有沒有寫對，不是預測準確率）'),
-    ['處置規則重算吻合實際處置', `${rp[0]}/${rp[1]}`, '次'],
-    ...[[2,'② 長期漲幅'],[3,'③ 成交量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比＋淨值比（大戶那條不算）'],[7,'⑦ 融資融券']].map(([k,l])=>{const a=W.clauseCheck?.[k],b=X.clauseCheck?.[k]; if(!a||!b) return null; const tp=a[0]+b[0],fn=a[2]+b[2]; return [l+' 抓到官方公告', rate([tp,tp+fn])+'%', `${tp}/${tp+fn}，回測`];}).filter(Boolean),
-    ...(W.clauseCheck?.rep6?[['⑥ 今天中、明天再中', rate(sum2(W.clauseCheck.rep6,X.clauseCheck.rep6))+'%', '條件也成立時，回測']]:[]),
-  ];
-  $('#l4').innerHTML=L.filter(Boolean).map(([a,b,c])=>a==='#'?`<div class="hd">${b}</div>`:`<div class="li"><span>${a}</span><span class="r num"><b style="font-weight:600">${b}</b><small>${c}</small></span></div>`).join('');
-  $('#n4').textContent=`回測期間 ${md(W.btFrom)}～${md(W.date)}。離觸發價越近，越容易真的被處置。`;
+  // two kinds of accuracy, never mixed: ex-ante (only data public the evening before) and rule replay
+  const PRF=a=>{if(!a) return null; const [tp,fp,fn]=a, P=tp+fp?tp/(tp+fp):null, R=tp+fn?tp/(tp+fn):null, F=P!=null&&R!=null&&P+R?2*P*R/(P+R):null;
+    const f=v=>v==null?'—':(v*100).toFixed(1)+'%'; return [tp,fp,fn,f(P),f(R),f(F)];};
+  const TR=(name,a,note)=>{const r=PRF(a); return r?`<tr><th>${name}${note?`<small>${note}</small>`:''}</th>${r.map(v=>`<td class="num">${v}</td>`).join('')}</tr>`:'';};
+  const TH2='<tr><th></th><td>TP</td><td>FP</td><td>FN</td><td>精確率</td><td>召回率</td><td>F1</td></tr>';
+  const LV=J.live||{}, lv=m=>LV[m]&&LV[m][5]?[LV[m][0],LV[m][1],LV[m][2]]:null, lvn=m=>LV[m]&&LV[m][5]?`${md(LV[m][3])}～${md(LV[m][4])}，${LV[m][5]} 天`:'';
+  const cc=(o,k)=>o.clauseCheck?.[k];
+  $('#l4').innerHTML=`<div class="hd">事前預測：只用前一晚已公開的資料（差 1 次 → 隔天公告處置）</div>
+  <table class="mt">${TH2}
+    ${TR('上市｜實際發布的名單',lv('twse'),lvn('twse')+'，樣本少')}${TR('上櫃｜實際發布的名單',lv('tpex'),lvn('tpex')+'，樣本少')}
+    ${TR('上市｜歷史模擬',W.exante,`${md(W.exanteRange[0])}～${md(W.exanteRange[1])}，${W.hit1[1]} 筆預測`)}${TR('上櫃｜歷史模擬',X.exante,`${md(X.exanteRange[0])}～${md(X.exanteRange[1])}，${X.hit1[1]} 筆預測`)}
+  </table>
+  <div class="hd">規則重播：已知當天公告後重算（只檢查算法有沒有寫對，不是預測準確率）</div>
+  <table class="mt">${TH2}
+    ${TR('上市｜處置規則',W.replay,`${md(W.replayRange[0])}～${md(W.replayRange[1])}`)}${TR('上櫃｜處置規則',X.replay,`${md(X.replayRange[0])}～${md(X.replayRange[1])}`)}
+    ${TR('上市｜① 觸發價',W.trigger,'實際收盤代入，市場平均用前一日')}${TR('上櫃｜① 觸發價',X.trigger,'')}
+    ${[[2,'② 長期漲幅'],[3,'③ 量暴增'],[4,'④ 週轉率'],[6,'⑥ 本益比（大戶那條不算）'],[7,'⑦ 融資融券']].map(([k,l])=>
+      TR('上市｜'+l,cc(W,k),k===7&&W.clauseCheck?.unk7?`資料不全 ${W.clauseCheck.unk7} 筆不計`:'')+TR('上櫃｜'+l,cc(X,k),k===7&&X.clauseCheck?.unk7?`資料不全 ${X.clauseCheck.unk7} 筆不計`:'')).join('')}
+  </table>`;
+  $('#n4').textContent=`TP＝預測對、FP＝預測有但沒發生、FN＝發生了但沒預測到。精確率＝TP÷(TP+FP)，召回率＝TP÷(TP+FN)。資料 ${md(W.first)}～${md(W.date)}。`;
 
   const P=[['上市',W.stats.excess_d1],['上櫃',X.stats.excess_d1]];
   $('#l5').innerHTML='<div class="hd">處置後股價（扣掉大盤）</div>'+P.map(([m,e])=>`<div class="li"><span>${m} 處置第 1 天<small>8/10 新制前 → 新制後</small></span><span class="r num"><span class="${cls(e.old)}">${pct(e.old)}</span> → <b class="${cls(e.new)}">${pct(e.new)}</b></span></div>`).join('')
