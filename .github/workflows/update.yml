@@ -2,8 +2,8 @@ name: daily update
 
 on:
   schedule:
-    - cron: "17 12 * * 1-5"   # 20:17 Taipei, after TWSE/TPEx post disposal notices
-    - cron: "47 13 * * 1-5"   # 21:47 Taipei, second try in case data was late
+    - cron: "23 11 * * 1-5"   # 19:23 Taipei, after TWSE/TPEx post notices (checks stop a publish if data isn't ready)
+    - cron: "17 12 * * 1-5"   # 20:17 Taipei, second try in case data was late or the first run was skipped
   workflow_dispatch:
   push:
     branches: [main]
