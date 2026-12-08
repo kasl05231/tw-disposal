@@ -669,6 +669,44 @@ class Market:
             v += "；券資比比前一天低，不適用"
         return ["note", "融資券條件已符合（已確定）：" + v] if met else ["no", "融資券條件不符（已確定）：" + v]
 
+    def miss_why(self):
+        """Why each 1-more stock of the latest checked prediction was not disposed:
+        {target: {code: reason}}. Uses only that day's real close and the official notices."""
+        vdir = os.path.join(ROOT, "data", "forecast", "v2")
+        files = sorted(f for f in glob.glob(os.path.join(vdir, "*.json")) if os.path.basename(f)[:8] in self.idx)
+        out = {}
+        for f in files[-5:]:
+            target, vers = os.path.basename(f)[:8], load(f, [])
+            if not vers:
+                continue
+            i = self.idx[target]
+            cl = {}
+            for code, d, ks, _ in self.notices:
+                if d == target:
+                    cl.setdefault(code, set()).update(ks)
+            why = {}
+            for y in vers[-1]["list"]:
+                k = self.row.get(y["code"])
+                if y["m"] != self.mkt or y["n"] != 1 or k is None:
+                    continue
+                c, p = float(self.C[k, i]), float(self.C[k, i - 1])
+                got = f"實際收 {c:g}（{(c / p - 1) * 100:+.1f}%）" if c == c and p == p else "當天沒有收盤價"
+                ks = sorted(q for q in cl.get(y["code"], ()) if 1 <= q <= 8)
+                t1 = self.k1_trigger(k, i - 1)
+                need = ""
+                if t1 and (t1["up"] or t1["dn"]):
+                    need = "，第 1 款要" + "或".join(x for x in (
+                        f"收 ≥ {t1['up']:g}" if t1["up"] else "", f"收 ≤ {t1['dn']:g}" if t1["dn"] else "") if x)
+                if y["rule"] == "連續3日第1款" or not y["rule"]:
+                    why[y["code"]] = (f"有被列注意（{'、'.join(map(str, ks))} 款），但不是第 1 款，連 3 日斷了" if ks and 1 not in ks
+                                      else "第 1 款有中，但當天沒公告處置" if 1 in ks
+                                      else f"價格沒達標：{got}{need}")
+                else:
+                    why[y["code"]] = (f"有被列注意（{'、'.join(map(str, ks))} 款），但當天沒公告處置" if ks
+                                      else f"當天沒被列注意（第 1～8 款都沒中）：{got}{need}")
+            out[target] = why
+        return out
+
     def seven_days(self, rule, k, T, n, last):
         """Disposal is 7 days (not 5) only when it comes from "clause 1 three days in a row" or
         "five days in a row" AND a clause-13 (day-trade) notice falls in the counting days
@@ -921,7 +959,8 @@ class Market:
                 "replayRange": [D[30], D[T]], "exante": [h1, n1 - h1, tot - rec], "exanteRange": [D[31], D[T]],
                 "bt": bt, "byRule": by_rule, "hit1": [h1, n1], "hit2": [h2, n2], "recall": [rec, tot],
                 "trigger": [ttp, tfp, tfn], "now": now, "cur": cur, "stats": self.stats(),
-                "btFrom": D[30] if L > 30 else None, "watch": watch, "next": nxt, "mkt": round(float(self.mk[T]), 2)}
+                "btFrom": D[30] if L > 30 else None, "watch": watch, "next": nxt, "mkt": round(float(self.mk[T]), 2),
+                "missWhy": self.miss_why()}
 
     # ---------- price moves around disposals ----------
     def stats(self):
@@ -1095,7 +1134,10 @@ def verify(out, res, vdir=None):
         if y["n"] != 1:
             continue
         hit = (y["m"], y["code"]) in pub
-        rows.append({**y, "res": "hit" if hit else "inDisp" if y["inDisp"] else "miss"})
+        r = {**y, "res": "hit" if hit else "inDisp" if y["inDisp"] else "miss"}
+        if r["res"] == "miss":
+            r["why"] = ((out[y["m"]].get("missWhy") or {}).get(target) or {}).get(y["code"], "")
+        rows.append(r)
     n2 = {(y["m"], y["code"]) for y in last["list"] if y["n"] == 2}
     names = {(m, c): (out[m]["watch"].get(c) or [""])[0] for m, c in pub}
     missed = [{"m": m, "code": c, "name": names[(m, c)], "was2": (m, c) in n2}

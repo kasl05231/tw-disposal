@@ -250,7 +250,7 @@ details[open]>.tr{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 
 <script>
 {
-const UI='20d8806b'; // page version: a hash of this file, written by scripts/engine.py
+const UI='168f3941'; // page version: a hash of this file, written by scripts/engine.py
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=v=>v==null?'—':(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -514,7 +514,7 @@ function verifyBox(V){
   const hit=V.rows.filter(r=>r.res==='hit').length, cnt=V.rows.filter(r=>r.res!=='inDisp').length;
   const vs=V.versions, ver=vs.length>1?`共發布 ${vs.length} 版，首版 ${vs[0][0]}，以最後一版（${vs[vs.length-1][0]}）為準`:`發布時間 ${vs[0][0]}`;
   el.innerHTML=`<h3 class="note" style="font-size:15px;color:inherit;margin:0 4px 8px">上一交易日驗證：${md(V.target)} 的預測</h3>
-  <div class="group">${V.rows.map(r=>{const [lv,t]=RS[r.res]; return `<div class="li"><span>${esc(r.name)}<small>${esc(r.code)} ${MK[r.m]}${r.rule?' · '+esc(r.rule):''}</small></span><span class="r ${lv}">${t}</span></div>`;}).join('')||'<div class="empty">當天沒有差 1 次的預測</div>'}
+  <div class="group">${V.rows.map(r=>{const [lv,t]=RS[r.res]; return `<div class="li"><span>${esc(r.name)}<small>${esc(r.code)} ${MK[r.m]}${r.rule?' · '+esc(r.rule):''}${r.why?`<br>${esc(r.why)}`:''}</small></span><span class="r ${lv}">${t}</span></div>`;}).join('')||'<div class="empty">當天沒有差 1 次的預測</div>'}
   ${V.missed.map(r=>`<div class="li"><span>${esc(r.name)}<small>${esc(r.code)} ${MK[r.m]}</small></span><span class="r lv2">漏報：${r.was2?'當時列在差 2 次':'當時沒列入'}</span></div>`).join('')}</div>
   <p class="note">差 1 次名單 ${cnt} 檔，命中 ${hit} 檔${V.missed.length?`，漏報 ${V.missed.length} 檔`:'，沒有漏報'}。${ver}；用 ${md(V.dataDate.twse)} 收盤資料，適用 ${md(V.target)} 交易日。${V.legacy?'這天是舊格式存檔，只留了差 1 次名單，時間是最後存檔時間。':'存檔只增不改，之後重跑不會改掉已發布的名單。'}</p>`;
 }
