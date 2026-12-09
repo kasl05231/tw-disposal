@@ -1,0 +1,23 @@
+name: telegram test
+
+# Manual only: Actions -> telegram test -> Run workflow
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: send a test message
+        env:
+          TOKEN: ${{ secrets.TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          REPO: ${{ github.repository }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::TOKEN secret is empty or missing"; exit 1; }
+          [ -n "$CHAT_ID" ] || { echo "::error::CHAT_ID secret is empty or missing"; exit 1; }
+          reply=$(curl -sS "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=🤖 測試：${REPO#*/} 的通知設定正常")
+          # Print the reply without the token; fail if Telegram says not ok
+          echo "$reply" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("ok:", r.get("ok"), r.get("description","")); sys.exit(0 if r.get("ok") else 1)'
