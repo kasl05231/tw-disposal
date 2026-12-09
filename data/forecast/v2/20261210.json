@@ -1,0 +1,76 @@
+[
+{
+"published": "2026-12-09 19:50",
+"target": "20261210",
+"dataDate": {
+"twse": "20261209",
+"tpex": "20261209"
+},
+"list": [
+{
+"m": "tpex",
+"code": "3491",
+"name": "昇達科",
+"n": 1,
+"rule": "10日內6次",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8155",
+"name": "博智",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "3529",
+"name": "力旺",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "6690",
+"name": "安碁資訊",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "6708",
+"name": "天擎",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "7714",
+"name": "創泓科技",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2368",
+"name": "金像電",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "3051",
+"name": "力特",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+}
+]
+}
+]
