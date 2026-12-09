@@ -53,6 +53,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ "$OK" = "true" ]; then
+            # Telegram notice only when a new trading day is published (not on reruns of the same day)
+            day() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(max(d["official"][m]["officialDate"] for m in ("twse","tpex")))' 2>/dev/null || true; }
+            new_day=$(day < docs/data.json)
+            old_day=$(git show HEAD:docs/data.json 2>/dev/null | day)
+            [ -n "$new_day" ] && [ "$new_day" != "$old_day" ] && echo "NEW_DAY=$new_day" >> "$GITHUB_ENV"
             git add -A data docs
             msg="data update"
           else
@@ -67,3 +72,16 @@ jobs:
           for i in 1 2 3; do git pull --rebase -X theirs && git push && pushed=yes && break; sleep 5; done
           [ "$pushed" = yes ] || { echo "::error::push failed 3 times, nothing was saved"; exit 1; }
           [ "$OK" = "true" ] || { echo "::error::checks failed: the site still shows the last good data (see steps above)"; exit 1; }
+      - name: telegram notice (new trading day published)
+        if: success() && env.NEW_DAY != '' && github.event_name != 'push'
+        env:
+          TOKEN: ${{ secrets.TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+        run: |
+          [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ] || { echo "No TOKEN/CHAT_ID. Skip Telegram."; exit 0; }
+          d="$NEW_DAY"
+          text="🤖 處置股網頁已更新（${d:0:4}/${d:4:2}/${d:6:2} 資料）
+          https://kasl05231.github.io/tw-disposal/docs/"
+          # A failed notice must not mark the update as failed
+          curl -sS -o /dev/null -w "Telegram reply: %{http_code}\n" "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" --data-urlencode "text=${text}" || echo "::warning::Telegram send failed"
