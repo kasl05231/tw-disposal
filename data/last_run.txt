@@ -1,5 +1,5 @@
-twse: days 20260302..20261209 (193), stocks 1104, notices 4413, disposals 401, price gaps none, PE gaps none, industry ok, 0.9s
-tpex: days 20260302..20261209 (193), stocks 907, notices 4184, disposals 482, price gaps none, PE gaps none, industry ok, 0.9s
+twse: days 20260302..20261209 (193), stocks 1104, notices 4413, disposals 401, price gaps none, PE gaps none, industry ok, 1.1s
+tpex: days 20260302..20261209 (193), stocks 907, notices 4184, disposals 482, price gaps none, PE gaps none, industry ok, 1.0s
 twse 20261209 replay [318, 0, 0] hit1 [310, 570] trigger [1749, 159, 33] now1 []
 tpex 20261209 replay [366, 0, 1] hit1 [363, 609] trigger [1895, 393, 35] now1 ['3491', '8155']
 official {"twse": {"officialDate": "20261209", "official": [], "mine": [], "same": true, "fresh": true}, "tpex": {"officialDate": "20261209", "official": ["3491", "8155"], "mine": ["3491", "8155"], "same": true, "fresh": true}}
