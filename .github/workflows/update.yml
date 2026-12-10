@@ -1,9 +1,9 @@
 name: daily update
 
 on:
-  schedule:
-    - cron: "23 11 * * 1-5"   # 19:23 Taipei, after TWSE/TPEx post notices (checks stop a publish if data isn't ready)
-    - cron: "17 12 * * 1-5"   # 20:17 Taipei, second try in case data was late or the first run was skipped
+  # Started by Google Apps Script on weekdays at 19:00 and 20:00 Taipei
+  # (checks stop a publish if data isn't ready; the second run is the retry).
+  # GitHub's own schedule was removed because it often ran hours late.
   workflow_dispatch:
   push:
     branches: [main]
