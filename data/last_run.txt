@@ -1,5 +1,5 @@
-twse: days 20260302..20261210 (194), stocks 1104, notices 4423, disposals 401, price gaps none, PE gaps none, industry ok, 1.5s
-tpex: days 20260302..20261210 (194), stocks 907, notices 4206, disposals 483, price gaps none, PE gaps none, industry ok, 1.4s
-twse 20261210 replay [318, 0, 0] hit1 [310, 570] trigger [1751, 159, 33] now1 ['3051']
-tpex 20261210 replay [367, 0, 1] hit1 [364, 611] trigger [1908, 393, 35] now1 ['3491', '3529', '7714', '6690']
-official {"twse": {"officialDate": "20261210", "official": ["3051"], "mine": ["3051"], "same": true, "fresh": true}, "tpex": {"officialDate": "20261210", "official": ["3491", "3529", "6690", "7714"], "mine": ["3491", "3529", "6690", "7714"], "same": true, "fresh": true}}
+twse: days 20260302..20261211 (195), stocks 1104, notices 4446, disposals 402, price gaps none, PE gaps none, industry ok, 1.2s
+tpex: days 20260302..20261211 (195), stocks 907, notices 4230, disposals 484, price gaps none, PE gaps none, industry ok, 1.1s
+twse 20261211 replay [319, 0, 0] hit1 [311, 571] trigger [1765, 166, 33] now1 []
+tpex 20261211 replay [368, 0, 1] hit1 [365, 615] trigger [1921, 400, 35] now1 ['1799', '1591', '4174', '6865', '5490', '6590']
+official {"twse": {"officialDate": "20261211", "official": [], "mine": [], "same": true, "fresh": true}, "tpex": {"officialDate": "20261211", "official": ["1591", "1799", "4174", "5490", "6590", "6865"], "mine": ["1591", "1799", "4174", "5490", "6590", "6865"], "same": true, "fresh": true}}

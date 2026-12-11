@@ -1,0 +1,212 @@
+[
+{
+"published": "2026-12-11 19:27",
+"target": "20261214",
+"dataDate": {
+"twse": "20261211",
+"tpex": "20261211"
+},
+"list": [
+{
+"m": "tpex",
+"code": "1591",
+"name": "駿吉-KY",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "1799",
+"name": "易威",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "4174",
+"name": "浩鼎",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "5490",
+"name": "同亨",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "6590",
+"name": "普鴻",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "6865",
+"name": "偉康科技",
+"n": 1,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "tpex",
+"code": "5464",
+"name": "霖宏",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6274",
+"name": "台燿",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6693",
+"name": "廣閎科",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6708",
+"name": "天擎",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "6751",
+"name": "智聯服務",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "tpex",
+"code": "8155",
+"name": "博智",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": true
+},
+{
+"m": "twse",
+"code": "2360",
+"name": "致茂",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2368",
+"name": "金像電",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "2465",
+"name": "麗臺",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "3017",
+"name": "奇鋐",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "3167",
+"name": "大量",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "3189",
+"name": "景碩",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "3665",
+"name": "貿聯-KY",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6209",
+"name": "今國光",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6442",
+"name": "光聖",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "6715",
+"name": "嘉基",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "7795",
+"name": "長廣",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8021",
+"name": "尖點",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+},
+{
+"m": "twse",
+"code": "8046",
+"name": "南電",
+"n": 2,
+"rule": "連續3日第1款",
+"inDisp": false
+}
+]
+}
+]
