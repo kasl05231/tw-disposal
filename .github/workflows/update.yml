@@ -1,7 +1,7 @@
 name: daily update
 
 on:
-  # Started by Google Apps Script on weekdays at 19:00 and 20:00 Taipei
+  # Started by Google Apps Script (scripts/trigger.gs) on weekdays about 19:25 and 20:15 Taipei
   # (checks stop a publish if data isn't ready; the second run is the retry).
   # GitHub's own schedule was removed because it often ran hours late.
   workflow_dispatch:
